@@ -18,6 +18,7 @@ import (
 
 	"github.com/khangpworking/braveduck-cli/internal/api"
 	"github.com/khangpworking/braveduck-cli/internal/core/company"
+	"github.com/khangpworking/braveduck-cli/internal/core/errreport"
 	"github.com/khangpworking/braveduck-cli/internal/service"
 	"github.com/khangpworking/braveduck-cli/internal/store"
 )
@@ -58,7 +59,7 @@ func cmdServe(ctx context.Context, st *store.Store, svc *service.Service, args [
 	}
 
 	srv := &http.Server{
-		Handler:           api.Handler(st, svc, hex.EncodeToString(tok)),
+		Handler:           errreport.HTTPHandler(api.Handler(st, svc, hex.EncodeToString(tok))),
 		ReadHeaderTimeout: 10 * time.Second,
 		// Requests inherit ctx, so Ctrl-C also ends long-lived event streams
 		// instead of Shutdown waiting on them.
@@ -74,7 +75,10 @@ func cmdServe(ctx context.Context, st *store.Store, svc *service.Service, args [
 	// Built-in crawlers run on their schedules while the board is up, and
 	// the jobs' companies are looked up in the business register.
 	svc.SetCompanyRegister(company.New())
-	go svc.RunScheduler(ctx, time.Minute)
+	go func() {
+		defer errreport.Repanic()
+		svc.RunScheduler(ctx, time.Minute)
+	}()
 
 	fmt.Printf("braveduck board on %s  (Ctrl-C to stop)\n", url)
 	if !*noOpen {

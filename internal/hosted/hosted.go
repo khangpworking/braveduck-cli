@@ -45,6 +45,7 @@ import (
 	"github.com/khangpworking/braveduck-cli/internal/api"
 	"github.com/khangpworking/braveduck-cli/internal/core/browser"
 	"github.com/khangpworking/braveduck-cli/internal/core/company"
+	"github.com/khangpworking/braveduck-cli/internal/core/errreport"
 	"github.com/khangpworking/braveduck-cli/internal/core/fbwatcher"
 	mcpserver "github.com/khangpworking/braveduck-cli/internal/mcp"
 	"github.com/khangpworking/braveduck-cli/internal/service"
@@ -335,6 +336,7 @@ func (s *Server) open(name string) (*tenant, error) {
 	}
 	go func() {
 		defer close(t.stopped)
+		defer errreport.Repanic()
 		// Start at a random point in the first tick, so a restart doesn't
 		// run every user's due crawls in the same second.
 		if n, err := rand.Int(rand.Reader, big.NewInt(int64(s.opts.Tick))); err == nil {

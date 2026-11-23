@@ -412,7 +412,10 @@ func (s *Service) runDue(ctx context.Context) {
 		if t, ok := last[sc.Source]; ok && s.now().Sub(t) < time.Duration(sc.EveryMinutes)*time.Minute {
 			continue
 		}
-		_, _ = s.Crawl(ctx, sc.Source) // the outcome is in the crawl panel
+		// The outcome is in the crawl panel; a failure is also reported.
+		if _, err := s.Crawl(ctx, sc.Source); err != nil {
+			reportJob(ctx, sc.Source, err)
+		}
 	}
 	// New jobs (crawled, synced, added) get their distance a few at a time,
 	// and their company's register entry alongside (two pages 2 s apart

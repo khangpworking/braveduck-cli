@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/khangpworking/braveduck-cli/internal/core/errreport"
 	"github.com/khangpworking/braveduck-cli/internal/core/keyword"
 	"github.com/khangpworking/braveduck-cli/internal/core/rating"
 	"github.com/khangpworking/braveduck-cli/internal/core/scrape"
@@ -529,6 +530,7 @@ func reply(w http.ResponseWriter, code int, v any, err error) {
 		// CLI and MCP still get the detailed service error with the path.
 		writeJSON(w, http.StatusConflict, ErrorReply{Error: "Answer a few questions first", Code: "profile_empty"})
 	default:
+		errreport.Capture(err, map[string]string{"face": "api"})
 		writeErr(w, http.StatusInternalServerError, err)
 	}
 }

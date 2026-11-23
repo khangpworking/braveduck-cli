@@ -13,7 +13,9 @@ One Go binary, three faces over a shared core:
 Everything runs on **your own machine** against **your own logins** — no hosting,
 no accounts, and no stored passwords. You authenticate with TopCV / VietnamWorks /
 etc. directly in a real browser; braveduck only ever holds an encrypted session
-locally on your disk.
+locally on your disk. The one thing it sends on its own is an error report
+when something breaks, with your data scrubbed out
+([what's sent, and how to turn it off](#error-reports-sentry)).
 
 > Status: **early, used daily.** Finding, rating, tailoring and applying all
 > work for one user on their own machine. See [`ARCHITECTURE.md`](./ARCHITECTURE.md)
@@ -171,6 +173,39 @@ braveduck itself never opens Facebook. Job-site
 logins and assisted apply open windows on your own screen, so they stay on
 braveduck running on your computer.
 
+### Error reports (Sentry)
+
+braveduck sends a report to its developer's [Sentry](https://sentry.io)
+project when something breaks: a crash, a failed scheduled crawl, TopCV sync
+or Jev rating, or a server error on the board. This is on by default, in
+every face (CLI, `serve`, `mcp`), and is the only thing braveduck sends
+without you asking.
+
+**What a report holds:** the error's type and message, the stack trace
+(function names, files and line numbers), braveduck's version, whether it is
+a development build, the OS and Go version, the job and site that failed
+(e.g. `job=crawl`, `site=vietnamworks`), and for a board request its method
+and path (`GET /api/jobs/12`). With tracing, a sample of board requests'
+timings (all of them in development builds, 1 in 10 otherwise).
+
+**What is taken out before it leaves your machine:** request bodies, cookies,
+headers (`Authorization` and the rest) and query strings; your IP address,
+user and computer name; email addresses, phone numbers, coordinates, IP
+addresses, tokens, passwords, cookies and other secrets, and URL query
+strings, wherever they appear in a message; your home folder in paths
+(`/home/you` or `C:\Users\you` becomes `~`); and anything that looks like a CV,
+a job description or a saved session, which is replaced whole. Local
+variables are never sent. The rules are in
+[`internal/core/errreport/scrub.go`](internal/core/errreport/scrub.go).
+They are patterns, so personal data in an unusual shape (a name on its own,
+a street address) can still get through in an error message.
+
+**Turn it off** with `BRAVEDUCK_SENTRY=off` (or an empty `SENTRY_DSN=`) in
+the environment braveduck runs in, for example
+`claude mcp add braveduck -e BRAVEDUCK_SENTRY=off -- braveduck mcp`, or
+`Environment=BRAVEDUCK_SENTRY=off` in the systemd service. `SENTRY_DSN=…`
+sends reports to your own Sentry project instead.
+
 ## Why
 
 Job boards (TopCV, VietnamWorks, JobOKO, CareerLink…) are noisy and repetitive.
@@ -181,6 +216,8 @@ commands or by whatever AI CLI you already use, via MCP.
 ## Design principles
 
 - **Local-first.** Your data and sessions live on your machine, in SQLite.
+  Error reports go to Sentry scrubbed of your data, and turn off with
+  `BRAVEDUCK_SENTRY=off`.
 - **Never store passwords.** You log in on the real site; we keep an encrypted
   session, nothing more.
 - **BYO agent.** The MCP server plugs into your existing Claude Code / Codex /

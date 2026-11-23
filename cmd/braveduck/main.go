@@ -17,6 +17,7 @@ import (
 	"syscall"
 
 	"github.com/khangpworking/braveduck-cli/internal/core/cvfile"
+	"github.com/khangpworking/braveduck-cli/internal/core/errreport"
 	"github.com/khangpworking/braveduck-cli/internal/core/fbwatcher"
 	mcpserver "github.com/khangpworking/braveduck-cli/internal/mcp"
 	"github.com/khangpworking/braveduck-cli/internal/service"
@@ -127,7 +128,13 @@ func main() {
 	if cvfile.IsChild() { // started by cvfile to read one PDF under limits
 		os.Exit(cvfile.RunChild())
 	}
-	if err := run(os.Args[1:]); err != nil {
+	// Error reports (README: "Error reports"), for every face; off with
+	// BRAVEDUCK_SENTRY=off. A panic is reported and then crashes as before.
+	errreport.Init(reportConfig())
+	defer errreport.Repanic()
+	err := run(os.Args[1:])
+	errreport.Flush()
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "braveduck: "+err.Error())
 		os.Exit(1)
 	}

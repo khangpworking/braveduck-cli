@@ -15,6 +15,7 @@ import (
 
 	"github.com/khangpworking/braveduck-cli/internal/core/browser"
 	"github.com/khangpworking/braveduck-cli/internal/core/company"
+	"github.com/khangpworking/braveduck-cli/internal/core/errreport"
 	"github.com/khangpworking/braveduck-cli/internal/core/fbwatcher"
 	"github.com/khangpworking/braveduck-cli/internal/hosted"
 )
@@ -94,7 +95,7 @@ func cmdServeHosted(ctx context.Context, args []string) error {
 		return fmt.Errorf("listen on %s: %w", *addr, err)
 	}
 	srv := &http.Server{
-		Handler:           h,
+		Handler:           errreport.HTTPHandler(h),
 		ReadHeaderTimeout: 10 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
