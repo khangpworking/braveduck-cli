@@ -116,3 +116,13 @@ func ValidTopcvStatus(s string) bool {
 	}
 	return false
 }
+
+// Tailored CV (jobs.cv_status). "" until the first tailored CV is saved,
+// then "ready" for good: a saved version is only ever replaced by a newer
+// one (store.SaveCV, the one writer). Whether the file is still on disk is
+// checked where it is read (a missing file falls back to the base CV).
+
+const (
+	CVNone  = ""
+	CVReady = "ready"
+)

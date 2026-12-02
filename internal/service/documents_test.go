@@ -36,7 +36,7 @@ func TestCVVersionsArePrivateFiles(t *testing.T) {
 	}
 	cv := "# Nguyễn Văn A\n\n## Experience\n- Go and Postgres at Duck Co, five years of backend work"
 	j, err := s.SubmitCV(ctx, id, cv)
-	if err != nil || j.CVVersion != 1 || j.CVStatus != "ready" {
+	if err != nil || j.CVVersion != 1 || j.CVStatus != jobs.CVReady {
 		t.Fatalf("submit = %+v, %v", j, err)
 	}
 	if fi, _ := os.Stat(j.CVPath); fi == nil || fi.Mode().Perm() != 0o600 {
@@ -110,7 +110,7 @@ func TestConcurrentCVVersionsPreserveEverySubmission(t *testing.T) {
 		}
 	}
 	current, err := services[0].GetJob(ctx, j.ID)
-	if err != nil || current.CVVersion != maxCVVersions || current.CVStatus != "ready" {
+	if err != nil || current.CVVersion != maxCVVersions || current.CVStatus != jobs.CVReady {
 		t.Fatalf("current CV = %+v, %v", current, err)
 	}
 }
@@ -132,7 +132,7 @@ func TestFailedCVWritePreservesPublishedVersion(t *testing.T) {
 		t.Fatal("submit succeeded despite the blocked output file")
 	}
 	text, current, err := s.CV(ctx, id)
-	if err != nil || text != markdown+"\n" || current.CVVersion != 1 || current.CVPath != first.CVPath || current.CVStatus != "ready" {
+	if err != nil || text != markdown+"\n" || current.CVVersion != 1 || current.CVPath != first.CVPath || current.CVStatus != jobs.CVReady {
 		t.Fatalf("failed write changed published CV: %+v, %q, %v", current, text, err)
 	}
 	if err := os.Remove(blocked); err != nil {

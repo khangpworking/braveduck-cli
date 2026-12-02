@@ -599,8 +599,8 @@ func (s *Store) SaveCV(ctx context.Context, id int64, limit int, now time.Time, 
 	}
 	ts := now.UTC().Format(time.RFC3339)
 	_, err = tx.ExecContext(ctx,
-		"UPDATE jobs SET cv_path = ?, cv_status = 'ready', cv_generated_at = ?, updated_at = ? WHERE id = ?",
-		path, ts, ts, id)
+		"UPDATE jobs SET cv_path = ?, cv_status = ?, cv_generated_at = ?, updated_at = ? WHERE id = ?",
+		path, jobs.CVReady, ts, ts, id)
 	if err != nil {
 		return jobs.Job{}, err
 	}

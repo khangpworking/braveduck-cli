@@ -35,3 +35,27 @@ func TestSetTopcvStatusTakesOnlyDeclared(t *testing.T) {
 		t.Fatalf("topcv_status = %q, want %q", j.TopcvStatus, jobs.TopcvSeen)
 	}
 }
+
+// cv_status has two values: none until SaveCV, ready after.
+func TestCVStatusNoneThenReady(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "board.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	ctx := context.Background()
+	id, err := s.Add(ctx, jobs.Job{Title: "Engineer"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j, _ := s.Get(ctx, id); j.CVStatus != jobs.CVNone {
+		t.Fatalf("new job cv_status = %q", j.CVStatus)
+	}
+	j, err := s.SaveCV(ctx, id, 30, now, func(int) (string, error) { return filepath.Join(t.TempDir(), "cv.md"), nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.CVStatus != jobs.CVReady {
+		t.Fatalf("after SaveCV cv_status = %q", j.CVStatus)
+	}
+}

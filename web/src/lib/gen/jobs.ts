@@ -208,3 +208,5 @@ export const TopcvSent = "sent";
 export const TopcvSeen = "seen";
 export const TopcvSuitable = "suitable";
 export const TopcvRejected = "rejected";
+export const CVNone = "";
+export const CVReady = "ready";

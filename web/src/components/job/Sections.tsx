@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import type { Job } from '@/lib/api'
+import { CVReady } from '@/lib/gen/jobs'
 import { download, draftOf, getRatingConfig, mailto, type Draft } from '@/lib/jobApi'
 import { locale } from '@/lib/i18n'
 import { Button } from '@/components/ui/button'
@@ -161,7 +162,7 @@ export function Documents({ job, a }: { job: Job; a: JobActions }) {
   const { t } = useTranslation()
   const [notes, setNotes] = useState(job.draft_notes)
   const d = draftOf(job)
-  const cvReady = job.cv_status === 'ready'
+  const cvReady = job.cv_status === CVReady
   const hint = [cvReady ? t('CV ready') : '', d ? (job.draft_status === 'sent' ? t('email sent') : t('email ready')) : '']
     .filter(Boolean)
     .join(' · ')

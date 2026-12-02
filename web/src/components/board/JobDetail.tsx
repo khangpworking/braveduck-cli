@@ -13,6 +13,7 @@ import {
   ApplySent,
   ApplySilenceDays,
   ClearGraceDays,
+  CVReady,
   FollowUpDays,
   TopcvRejected,
   TopcvSeen,
@@ -399,7 +400,7 @@ function MainAction({ job, a, onMove }: { job: Job; a: JobActions; onMove: Move 
         </div>
       )
     }
-    const canAssist = site && !job.topcv_status && (job.cv_status === 'ready' || setup.data?.cv)
+    const canAssist = site && !job.topcv_status && (job.cv_status === CVReady || setup.data?.cv)
     if (canAssist) {
       return (
         <Button size="xl" className="w-full" disabled={a.apply.isPending} onClick={() => a.apply.mutate()}>
