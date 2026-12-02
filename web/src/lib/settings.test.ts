@@ -8,7 +8,7 @@ import { formatAmount, parseAmount, withAmount, withDefaults } from './money'
 import { freshMatches, greatMatches, seenAfter } from './notify'
 import { ago, checkSummary, everyLabel, intervalOptions, sourceState, type SourceSchedule } from './schedule'
 import { addTags, mentionCount, unpicked } from './tags'
-import { fileName, guardLeaving, mayLeave, profileDirty, stepsLeft } from './windows'
+import { editorBody, fileName, guardLeaving, mayLeave, profileDirty, stepsLeft } from './windows'
 import type { ProfileForm } from './settings'
 
 describe('tags', () => {
@@ -211,4 +211,14 @@ describe('leaving a window with unsaved edits', () => {
     expect(profileDirty(saved, { mode: 'text', form, text: '# Me\nmore' })).toBe(true)
     expect(profileDirty(saved, { mode: 'text', form: { ...form, about_me: 'y' }, text: '# Me' })).toBe(false)
   })
+})
+
+// Leftovers 2026-12-03: a window that loaded keeps its form (and what was
+// typed in it) when a later background refetch fails; the problem shows
+// only when nothing was loaded.
+test('an editor window keeps its form when a refetch fails', () => {
+  expect(editorBody({ loaded: false, failed: false })).toBe('loading')
+  expect(editorBody({ loaded: false, failed: true })).toBe('problem')
+  expect(editorBody({ loaded: true, failed: false })).toBe('editor')
+  expect(editorBody({ loaded: true, failed: true })).toBe('editor')
 })

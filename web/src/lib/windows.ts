@@ -52,6 +52,12 @@ export interface ProfileCopies<F> {
 export const profileDirty = <F>(saved: ProfileCopies<F>, now: ProfileCopies<F> & { mode: 'form' | 'text' }) =>
   now.mode === 'form' ? JSON.stringify(now.form) !== JSON.stringify(saved.form) : now.text !== saved.text
 
+/** What a window with a form shows. Once its data loaded in this opening
+ * (useFresh's ready), the form stays, even when a later background refetch
+ * fails: replacing it with the problem would drop what was typed. */
+export const editorBody = ({ loaded, failed }: { loaded: boolean; failed: boolean }): 'loading' | 'problem' | 'editor' =>
+  loaded ? 'editor' : failed ? 'problem' : 'loading'
+
 /** Opens a settings window, the same as picking it in Settings. */
 export const openWindow = (w: WindowName) => window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: w }))
 

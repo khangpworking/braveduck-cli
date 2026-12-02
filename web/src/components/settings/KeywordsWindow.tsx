@@ -6,7 +6,7 @@ import { ChevronDown } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { getJobsFull } from '@/lib/api'
-import { FILTERS, Q, S, type Keywords } from '@/lib/settings'
+import { FILTERS, Q, S, editorBody, type Keywords } from '@/lib/settings'
 import { mentionCount } from '@/lib/tags'
 import { locale } from '@/lib/i18n'
 import { Button } from '@/components/ui/button'
@@ -26,9 +26,10 @@ function KeywordsBody({ close }: { close: () => void }) {
   const { t } = useTranslation()
   const err = useErr()
   const q = useFresh(Q.keywords, S.keywords)
-  if (q.isError) return <Body><Problem>{t("Couldn't load your search terms: {error}", { error: err(q.error) })}</Problem></Body>
-  if (!q.ready) return <Body><Loading /></Body>
-  return <KeywordsForm saved={q.data} close={close} />
+  const show = editorBody({ loaded: q.ready, failed: q.isError })
+  if (show === 'editor' && q.ready) return <KeywordsForm saved={q.data} close={close} />
+  if (show === 'problem') return <Body><Problem>{t("Couldn't load your search terms: {error}", { error: err(q.error) })}</Problem></Body>
+  return <Body><Loading /></Body>
 }
 
 function KeywordsForm({ saved, close }: { saved: Keywords; close: () => void }) {
