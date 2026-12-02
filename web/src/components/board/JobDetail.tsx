@@ -7,7 +7,18 @@ import { applySite, draftOf, getPlatforms, mailto } from '@/lib/jobApi'
 import { GRADES, STAGES, grade, isOpen, rateButton, km, pay, payUndisclosed, postingUrl, reasons, registerUrl, sourceName, stageName, steps, type Step } from '@/lib/jobs'
 import { locale } from '@/lib/i18n'
 import { N_ } from '@/lib/n'
-import { ApplyConfirm, ApplyFilling, ApplySent, ApplySilenceDays, ClearGraceDays, FollowUpDays } from '@/lib/gen/jobs'
+import {
+  ApplyConfirm,
+  ApplyFilling,
+  ApplySent,
+  ApplySilenceDays,
+  ClearGraceDays,
+  FollowUpDays,
+  TopcvRejected,
+  TopcvSeen,
+  TopcvSent,
+  TopcvSuitable,
+} from '@/lib/gen/jobs'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -133,11 +144,12 @@ function NextStep({ job, a }: { job: Job; a: JobActions }) {
   return null
 }
 
+// One label per declared topcv_status (core/jobs/states.go).
 const TOPCV: Record<string, string> = {
-  sent: N_('TopCV: CV sent'),
-  seen: N_('TopCV: the company saw your CV'),
-  suitable: N_('TopCV: the company finds you suitable'),
-  rejected: N_('TopCV: not suitable'),
+  [TopcvSent]: N_('TopCV: CV sent'),
+  [TopcvSeen]: N_('TopCV: the company saw your CV'),
+  [TopcvSuitable]: N_('TopCV: the company finds you suitable'),
+  [TopcvRejected]: N_('TopCV: not suitable'),
 }
 
 function Reasons({ job, a }: { job: Job; a: JobActions }) {

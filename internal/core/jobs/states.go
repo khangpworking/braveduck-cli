@@ -90,3 +90,29 @@ func ApplyMoveOK(from, to string) bool {
 	}
 	return false
 }
+
+// TopCV application status (jobs.topcv_status): TopCV's own word for an
+// application, copied by the TopCV sync. "" means TopCV has not listed the
+// job. A recorded status is never cleared: TopCV keeps every application in
+// its history, and any status blocks another assisted apply (R-APL02).
+
+const (
+	TopcvNone     = ""
+	TopcvSent     = "sent"
+	TopcvSeen     = "seen"
+	TopcvSuitable = "suitable"
+	TopcvRejected = "rejected"
+)
+
+// TopcvStatuses are the statuses the TopCV sync records (TopcvNone excluded).
+var TopcvStatuses = []string{TopcvSent, TopcvSeen, TopcvSuitable, TopcvRejected}
+
+// ValidTopcvStatus reports whether s is a status the sync may record.
+func ValidTopcvStatus(s string) bool {
+	for _, st := range TopcvStatuses {
+		if s == st {
+			return true
+		}
+	}
+	return false
+}

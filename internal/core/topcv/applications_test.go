@@ -1,6 +1,10 @@
 package topcv
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/khangpworking/braveduck-cli/internal/core/jobs"
+)
 
 // Shaped like ExtractJS output from the live page (values made up).
 const fixture = `[
@@ -44,6 +48,18 @@ func TestJobIDFromURL(t *testing.T) {
 	} {
 		if got := JobIDFromURL(u); got != want {
 			t.Errorf("JobIDFromURL(%q) = %q, want %q", u, got, want)
+		}
+	}
+}
+
+// Every code Status can produce is a declared jobs.TopcvStatuses value.
+func TestStatusIsDeclared(t *testing.T) {
+	for _, a := range []Application{
+		{StatusText: "Hồ sơ không phù hợp"}, {StatusText: "Bị từ chối"},
+		{StatusText: "Hồ sơ phù hợp"}, {Viewed: true}, {StatusText: "NTD đã xem hồ sơ"}, {},
+	} {
+		if s := a.Status(); !jobs.ValidTopcvStatus(s) {
+			t.Errorf("%+v: Status() = %q, not declared", a, s)
 		}
 	}
 }

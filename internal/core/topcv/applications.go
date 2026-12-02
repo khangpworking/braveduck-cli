@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+
+	"github.com/khangpworking/braveduck-cli/internal/core/jobs"
 )
 
 // HistoryURL is the account page listing the user's applications.
@@ -57,12 +59,13 @@ func Parse(raw string) ([]Application, error) {
 	return out, nil
 }
 
-// Status codes stored in jobs.topcv_status (the board renders them).
+// Status codes stored in jobs.topcv_status (the board renders them),
+// declared once in core/jobs.
 const (
-	StatusSent     = "sent"
-	StatusSeen     = "seen"
-	StatusSuitable = "suitable"
-	StatusRejected = "rejected"
+	StatusSent     = jobs.TopcvSent
+	StatusSeen     = jobs.TopcvSeen
+	StatusSuitable = jobs.TopcvSuitable
+	StatusRejected = jobs.TopcvRejected
 )
 
 // Status condenses a card into one code. Rejection and "suitable" are read

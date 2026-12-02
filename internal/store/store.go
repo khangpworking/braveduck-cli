@@ -549,7 +549,11 @@ func affectedOne(res sql.Result) error {
 
 // SetTopcvStatus records a job's TopCV application status (a short code) and
 // the site's own status line, stamping updated_at.
+// Only a declared status is written (jobs.TopcvStatuses).
 func (s *Store) SetTopcvStatus(ctx context.Context, id int64, status, detail string, now time.Time) error {
+	if !jobs.ValidTopcvStatus(status) {
+		return fmt.Errorf("unknown TopCV status %q", status)
+	}
 	res, err := s.db.ExecContext(ctx,
 		"UPDATE jobs SET topcv_status = ?, apply_detail = ?, updated_at = ? WHERE id = ?",
 		status, detail, now.UTC().Format(time.RFC3339), id)
