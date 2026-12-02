@@ -6,21 +6,16 @@
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import vi from '@/locales/vi.json'
+import { PREF, readPref, writePref } from './prefs'
 
 export const LANGS = { vi: 'Tiếng Việt', en: 'English' } as const
 export type Lang = keyof typeof LANGS
-const KEY = 'braveduck.lang'
+const LANG_IDS = Object.keys(LANGS) as Lang[]
 
+// The saved choice, else the server's default, else Vietnamese.
 function pick(): Lang {
-  let saved = ''
-  try {
-    saved = localStorage.getItem(KEY) ?? ''
-  } catch {
-    // storage blocked: use the server's default
-  }
   const served = document.documentElement.lang
-  if (saved in LANGS) return saved as Lang
-  return served in LANGS ? (served as Lang) : 'vi'
+  return readPref(PREF.lang, LANG_IDS, LANG_IDS.includes(served as Lang) ? (served as Lang) : 'vi')
 }
 
 export const lang = pick()
@@ -38,11 +33,7 @@ void i18n.use(initReactI18next).init({
 
 /** Saves a language and reloads, so everything redraws in it. */
 export function setLang(l: Lang) {
-  try {
-    localStorage.setItem(KEY, l)
-  } catch {
-    // nothing to save to; the reload still switches for this visit
-  }
+  writePref(PREF.lang, l) // blocked storage: the reload still switches for this visit
   location.reload()
 }
 

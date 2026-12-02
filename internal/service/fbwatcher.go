@@ -82,9 +82,7 @@ func (s *Service) checkGroupSoon(key, url string) {
 			log.Printf("fb-watcher: check %s: %v", url, err) // the scanner checks it later
 			return
 		}
-		switch g.Visibility {
-		case FBPublic, FBPrivate, FBUnavailable:
-		default:
+		if !fbReported(g.Visibility) {
 			return
 		}
 		if _, err := s.SetGroupStatus(ctx, key, g.Name, g.Visibility, g.Note); err != nil {

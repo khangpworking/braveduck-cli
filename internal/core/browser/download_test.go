@@ -96,3 +96,54 @@ func TestDownloadContinuesEarlierPartial(t *testing.T) {
 		t.Fatal("earlier partial wasn't resumed")
 	}
 }
+
+// A staging dir left by a crash is removed; a fresh one (another process
+// may be extracting into it) stays.
+func TestRemoveStaleStaging(t *testing.T) {
+	root := t.TempDir()
+	now := time.Now()
+	stale, fresh := filepath.Join(root, "cloak-stage-1"), filepath.Join(root, "cloak-stage-2")
+	for _, d := range []string{stale, fresh} {
+		if err := os.MkdirAll(filepath.Join(d, "chrome"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := now.Add(-2 * staleStageAfter)
+	if err := os.Chtimes(stale, old, old); err != nil {
+		t.Fatal(err)
+	}
+	removeStaleStaging(root, now)
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatalf("stale staging dir still there (%v)", err)
+	}
+	if _, err := os.Stat(fresh); err != nil {
+		t.Fatalf("fresh staging dir removed: %v", err)
+	}
+}
+
+// Provisioned and EnsureBinary read "ready" the same way: an extracted
+// build in the cache needs no download.
+func TestCachedBuildIsReady(t *testing.T) {
+	t.Setenv("CLOAKBROWSER_BINARY_PATH", "")
+	root := t.TempDir()
+	t.Setenv("CLOAKBROWSER_CACHE_DIR", root)
+	c, err := cachedBinary()
+	if err != nil {
+		t.Skip("no pinned build for this platform:", err)
+	}
+	if c.ready || Provisioned() {
+		t.Fatal("empty cache reads as ready")
+	}
+	if err := os.MkdirAll(filepath.Dir(c.bin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(c.bin, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !Provisioned() {
+		t.Fatal("extracted build not ready")
+	}
+	if p, err := EnsureBinary(context.Background()); err != nil || p != c.bin {
+		t.Fatalf("EnsureBinary = %q, %v", p, err)
+	}
+}

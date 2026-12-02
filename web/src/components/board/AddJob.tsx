@@ -1,26 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useReducer, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { ApiError, addContent } from '@/lib/api'
 import { stageName } from '@/lib/jobs'
-import { N_ } from '@/lib/n'
+import { addProblem, detect, noProblem } from '@/lib/addJob'
 import { serverError } from '@/lib/serverText'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
 import type { DuplicateMatch } from '@/lib/gen/api'
-
-/** What the pasted text looks like, said before anything is sent. */
-export function detect(v: string): { ok: boolean; msg: string } | null {
-  v = v.trim()
-  if (!v) return null
-  if (/facebook\.com\/groups\//i.test(v)) return { ok: true, msg: N_('A Facebook group: braveduck will look for jobs in it every day') }
-  if (/^https?:\/\/\S+$/i.test(v)) return { ok: true, msg: N_('A link to a job posting: ready to add') }
-  return v.length >= 20 ? { ok: true, msg: N_('The text of a posting: ready to add') } : { ok: false, msg: N_('Paste a little more') }
-}
-
-type Duplicate = DuplicateMatch
 
 export function AddJob({ open, onOpenChange, onAdded }: {
   open: boolean
@@ -30,13 +19,11 @@ export function AddJob({ open, onOpenChange, onAdded }: {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const [v, setV] = useState('')
-  const [dups, setDups] = useState<Duplicate[]>([])
-  const [err, setErr] = useState('')
+  const [{ dups, err }, problem] = useReducer(addProblem, noProblem)
   useEffect(() => {
     if (open) {
       setV('')
-      setDups([])
-      setErr('')
+      problem({ type: 'clear' })
     }
   }, [open])
   const add = useMutation({
@@ -53,10 +40,9 @@ export function AddJob({ open, onOpenChange, onAdded }: {
     },
     onError: (e: Error) => {
       if (e instanceof ApiError && e.status === 409 && Array.isArray(e.body.duplicates)) {
-        setDups(e.body.duplicates as Duplicate[])
-        setErr('')
+        problem({ type: 'duplicate', dups: e.body.duplicates as DuplicateMatch[] })
       } else {
-        setErr(serverError(e.message, t))
+        problem({ type: 'failed', err: serverError(e.message, t) })
       }
     },
   })
@@ -72,8 +58,7 @@ export function AddJob({ open, onOpenChange, onAdded }: {
           value={v}
           onChange={e => {
             setV(e.target.value)
-            setDups([])
-            setErr('')
+            problem({ type: 'clear' })
           }}
           placeholder={t('Paste here')}
           aria-label={t('Link or text of the posting')}

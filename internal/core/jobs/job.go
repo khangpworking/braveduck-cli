@@ -83,9 +83,9 @@ type Job struct {
 	VnwStatus   string `json:"vnw_status"`
 
 	// Geo/company signals used by geoDealbreakers, filled in the background.
-	CompanyDistanceKM float64 `json:"company_distance_km"` // meaningful only when CompanyGeoStatus == "ok"
+	CompanyDistanceKM float64 `json:"company_distance_km"` // meaningful only when CompanyGeoStatus == GeoOK
 	HasDistance       bool    `json:"-"`                   // distinguishes 0 km from "not set"
-	CompanyGeoStatus  string  `json:"company_geo_status"`  // "" / pending / ok / no_address / geocode_failed
+	CompanyGeoStatus  string  `json:"company_geo_status"`  // GeoNone/OK/NoAddress/GeocodeFailed (states.go)
 
 	// What the business register says about the company (core/company):
 	// CompanyActiveDate is the day it started operating (YYYY-MM-DD), ""

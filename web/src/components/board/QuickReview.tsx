@@ -1,21 +1,16 @@
 // "Go through them": one job per screen, three answers, the next job comes
 // by itself. For working through a long list of new jobs without losing the
 // thread: no windows open on top, the keys do it all.
-import { useEffect, useState } from 'react'
+import { useEffect, useReducer } from 'react'
 import { ArrowUpRight, Check, ChevronRight, PartyPopper, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { Job, Status } from '@/lib/api'
 import { GRADES, grade, postingUrl, reasons } from '@/lib/jobs'
+import { noReview, review, reviewStep, type Tally } from '@/lib/board'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Progress } from '@/components/ui/progress'
 import { Due, GradeBadge, PayKm, Warning } from './bits'
-
-interface Tally {
-  applied: number
-  skipped: number
-  later: number
-}
 
 export function QuickReview({ jobs, open, onOpenChange, onMove }: {
   jobs: Job[]
@@ -24,26 +19,16 @@ export function QuickReview({ jobs, open, onOpenChange, onMove }: {
   onMove: (job: Job, to: Status) => void
 }) {
   const { t } = useTranslation()
-  const [queue, setQueue] = useState<Job[]>([])
-  const [i, setI] = useState(0)
-  const [asking, setAsking] = useState(false)
-  const [tally, setTally] = useState<Tally>({ applied: 0, skipped: 0, later: 0 })
+  const [state, dispatch] = useReducer(review, noReview)
   // The list is taken when it opens, so jobs don't move under the reader.
   useEffect(() => {
-    if (open) {
-      setQueue(jobs)
-      setI(0)
-      setAsking(false)
-      setTally({ applied: 0, skipped: 0, later: 0 })
-    }
+    if (open) dispatch({ type: 'start', jobs })
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const { queue, i, tally } = state
+  const asking = reviewStep(state) === 'asking'
   const job = queue[i]
-  const next = (what: keyof Tally) => {
-    setTally(n => ({ ...n, [what]: n[what] + 1 }))
-    setAsking(false)
-    setI(n => n + 1)
-  }
+  const next = (what: keyof Tally) => dispatch({ type: 'answer', what })
   const later = () => job && next('later')
   const skip = () => {
     if (!job) return
@@ -58,7 +43,7 @@ export function QuickReview({ jobs, open, onOpenChange, onMove }: {
   const openPosting = () => {
     const url = job && postingUrl(job)
     if (url) window.open(url, '_blank', 'noopener')
-    setAsking(true)
+    dispatch({ type: 'ask' })
   }
 
   useEffect(() => {

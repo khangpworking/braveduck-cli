@@ -167,3 +167,17 @@ test('server errors read in Vietnamese, numbers and all', async () => {
   expect(serverError('invalid input: paste a job link or description', t)).toBe('Dán link hoặc nội dung tin tuyển dụng.')
   expect(serverError('something new', t)).toBe('something new')
 })
+
+// Every settings window opens through openWindow: the event name is written
+// only in windows.ts.
+test('the open-window event name has one copy', async () => {
+  const { readFileSync, readdirSync, statSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const walk = (d: string): string[] =>
+    readdirSync(d).flatMap(f => {
+      const p = join(d, f)
+      return statSync(p).isDirectory() ? walk(p) : /\.tsx?$/.test(f) && !f.endsWith('.test.ts') ? [p] : []
+    })
+  const copies = walk(join(import.meta.dirname, '..')).filter(f => readFileSync(f, 'utf8').includes("'braveduck:open'"))
+  expect(copies.map(f => f.split('/src/')[1])).toEqual(['lib/windows.ts'])
+})

@@ -3,8 +3,11 @@ package service
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/khangpworking/braveduck-cli/internal/store"
 )
 
 func TestFacebookGroups(t *testing.T) {
@@ -64,5 +67,23 @@ func TestFacebookGroups(t *testing.T) {
 	}
 	if err := s.UnfollowGroup(ctx, "tuyendungai"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unfollow twice = %v", err)
+	}
+}
+
+// The board's visibility union (store.FBGroup's tstype) lists the same
+// values, in the same order, as FBVisibilities.
+func TestFBVisibilityUnionMatches(t *testing.T) {
+	f, _ := reflect.TypeOf(store.FBGroup{}).FieldByName("Visibility")
+	var got []string
+	for _, p := range strings.Split(f.Tag.Get("tstype"), "|") {
+		got = append(got, strings.Trim(strings.TrimSpace(p), "'"))
+	}
+	if strings.Join(got, ",") != strings.Join(FBVisibilities, ",") {
+		t.Fatalf("tstype = %v, FBVisibilities = %v", got, FBVisibilities)
+	}
+	for _, v := range FBVisibilities {
+		if fbReported(v) == (v == FBChecking) {
+			t.Errorf("fbReported(%q) = %v", v, fbReported(v))
+		}
 	}
 }

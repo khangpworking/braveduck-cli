@@ -7,7 +7,21 @@ import { applySite, draftOf, getPlatforms, mailto } from '@/lib/jobApi'
 import { GRADES, STAGES, grade, isOpen, rateButton, km, pay, payUndisclosed, postingUrl, reasons, registerUrl, sourceName, stageName, steps, type Step } from '@/lib/jobs'
 import { locale } from '@/lib/i18n'
 import { N_ } from '@/lib/n'
-import { ApplyConfirm, ApplyFilling, ApplySent, ApplySilenceDays, ClearGraceDays, FollowUpDays } from '@/lib/gen/jobs'
+import {
+  ApplyConfirm,
+  ApplyFilling,
+  ApplySent,
+  ApplySilenceDays,
+  ClearGraceDays,
+  CVReady,
+  FollowUpDays,
+  GeoGeocodeFailed,
+  GeoNoAddress,
+  TopcvRejected,
+  TopcvSeen,
+  TopcvSent,
+  TopcvSuitable,
+} from '@/lib/gen/jobs'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -133,11 +147,12 @@ function NextStep({ job, a }: { job: Job; a: JobActions }) {
   return null
 }
 
+// One label per declared topcv_status (core/jobs/states.go).
 const TOPCV: Record<string, string> = {
-  sent: N_('TopCV: CV sent'),
-  seen: N_('TopCV: the company saw your CV'),
-  suitable: N_('TopCV: the company finds you suitable'),
-  rejected: N_('TopCV: not suitable'),
+  [TopcvSent]: N_('TopCV: CV sent'),
+  [TopcvSeen]: N_('TopCV: the company saw your CV'),
+  [TopcvSuitable]: N_('TopCV: the company finds you suitable'),
+  [TopcvRejected]: N_('TopCV: not suitable'),
 }
 
 function Reasons({ job, a }: { job: Job; a: JobActions }) {
@@ -209,9 +224,9 @@ function Facts({ job }: { job: Job }) {
   const where =
     k !== null
       ? t('{n} km from home', { n: k })
-      : job.company_geo_status === 'no_address'
+      : job.company_geo_status === GeoNoAddress
         ? t('No address')
-        : job.company_geo_status === 'geocode_failed'
+        : job.company_geo_status === GeoGeocodeFailed
           ? t('Address not found on the map')
           : '–'
   return (
@@ -387,7 +402,7 @@ function MainAction({ job, a, onMove }: { job: Job; a: JobActions; onMove: Move 
         </div>
       )
     }
-    const canAssist = site && !job.topcv_status && (job.cv_status === 'ready' || setup.data?.cv)
+    const canAssist = site && !job.topcv_status && (job.cv_status === CVReady || setup.data?.cv)
     if (canAssist) {
       return (
         <Button size="xl" className="w-full" disabled={a.apply.isPending} onClick={() => a.apply.mutate()}>

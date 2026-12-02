@@ -90,3 +90,55 @@ func ApplyMoveOK(from, to string) bool {
 	}
 	return false
 }
+
+// TopCV application status (jobs.topcv_status): TopCV's own word for an
+// application, copied by the TopCV sync. "" means TopCV has not listed the
+// job. A recorded status is never cleared: TopCV keeps every application in
+// its history, and any status blocks another assisted apply (R-APL02).
+
+const (
+	TopcvNone     = ""
+	TopcvSent     = "sent"
+	TopcvSeen     = "seen"
+	TopcvSuitable = "suitable"
+	TopcvRejected = "rejected"
+)
+
+// TopcvStatuses are the statuses the TopCV sync records (TopcvNone excluded).
+var TopcvStatuses = []string{TopcvSent, TopcvSeen, TopcvSuitable, TopcvRejected}
+
+// ValidTopcvStatus reports whether s is a status the sync may record.
+func ValidTopcvStatus(s string) bool {
+	for _, st := range TopcvStatuses {
+		if s == st {
+			return true
+		}
+	}
+	return false
+}
+
+// Tailored CV (jobs.cv_status). "" until the first tailored CV is saved,
+// then "ready" for good: a saved version is only ever replaced by a newer
+// one (store.SaveCV, the one writer). Whether the file is still on disk is
+// checked where it is read (a missing file falls back to the base CV).
+
+const (
+	CVNone  = ""
+	CVReady = "ready"
+)
+
+// Distance lookup (jobs.company_geo_status), written only by
+// store.SetJobDistance. "" until the first pass (and after the user clears
+// their location); a pass that runs out of lookups leaves a job as it was.
+// A place the geocoder can't find stays "geocode_failed" until the job's
+// address changes (the geocode cache keeps the miss).
+
+const (
+	GeoNone          = ""
+	GeoOK            = "ok"             // CompanyDistanceKM is set
+	GeoNoAddress     = "no_address"     // the job has no location
+	GeoGeocodeFailed = "geocode_failed" // the geocoder found no such place
+)
+
+// GeoStatuses are the statuses a distance pass writes (GeoNone excluded).
+var GeoStatuses = []string{GeoOK, GeoNoAddress, GeoGeocodeFailed}

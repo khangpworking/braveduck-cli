@@ -7,6 +7,8 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import type { Job } from '@/lib/api'
+import { CVReady } from '@/lib/gen/jobs'
+import { NOTES_DELAY } from '@/lib/jobEdit'
 import { download, draftOf, getRatingConfig, mailto, type Draft } from '@/lib/jobApi'
 import { locale } from '@/lib/i18n'
 import { Button } from '@/components/ui/button'
@@ -45,7 +47,7 @@ export function Section({ title, hint, open, children }: {
   )
 }
 
-/** Notes save themselves half a second after the last key. */
+/** Notes save themselves half a second after the last key (lib/jobEdit.ts). */
 export function Notes({ job, a }: { job: Job; a: JobActions }) {
   const { t } = useTranslation()
   const [v, setV] = useState(job.notes)
@@ -70,7 +72,7 @@ export function Notes({ job, a }: { job: Job; a: JobActions }) {
           clearTimeout(timer.current)
           timer.current = window.setTimeout(() => {
             a.edit.mutate({ notes: next }, { onSettled: () => (typing.current = false) })
-          }, 500)
+          }, NOTES_DELAY)
         }}
       />
     </Section>
@@ -161,7 +163,7 @@ export function Documents({ job, a }: { job: Job; a: JobActions }) {
   const { t } = useTranslation()
   const [notes, setNotes] = useState(job.draft_notes)
   const d = draftOf(job)
-  const cvReady = job.cv_status === 'ready'
+  const cvReady = job.cv_status === CVReady
   const hint = [cvReady ? t('CV ready') : '', d ? (job.draft_status === 'sent' ? t('email sent') : t('email ready')) : '']
     .filter(Boolean)
     .join(' · ')

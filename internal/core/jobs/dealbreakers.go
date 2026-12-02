@@ -62,7 +62,7 @@ func GeoDealbreakers(j Job, now time.Time, maxKM float64) []string {
 	// Beyond the maximum commute is the dealbreaker, but cap at 80km: a real
 	// metro commute never exceeds that, so anything beyond is a wrong-province
 	// geocode — suppress it rather than show a bogus "1131km".
-	if j.CompanyGeoStatus == "ok" && j.HasDistance && j.CompanyDistanceKM > maxKM && j.CompanyDistanceKM <= 80 {
+	if j.CompanyGeoStatus == GeoOK && j.HasDistance && j.CompanyDistanceKM > maxKM && j.CompanyDistanceKM <= 80 {
 		out = append(out, "Xa "+itoa(int(math.Round(j.CompanyDistanceKM)))+"km")
 	}
 	if ad := j.CompanyActiveDate; dateOnlyRE.MatchString(ad) {

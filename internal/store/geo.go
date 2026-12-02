@@ -4,7 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
+
+	"github.com/khangpworking/braveduck-cli/internal/core/jobs"
 )
 
 // UserLocation is where the user lives/works from, and how far they'll go.
@@ -76,8 +79,21 @@ func (s *Store) PutGeocode(ctx context.Context, query string, g Geocoded, now ti
 }
 
 // SetJobDistance records a job's distance from the user and the geo status
-// ("ok" with a distance; "no_address" / "geocode_failed" without).
+// (jobs.GeoOK with a distance; jobs.GeoNoAddress / GeoGeocodeFailed without).
+// Any other pairing is refused.
 func (s *Store) SetJobDistance(ctx context.Context, id int64, km float64, hasKM bool, status string) error {
+	switch status {
+	case jobs.GeoOK:
+		if !hasKM {
+			return fmt.Errorf("geo status %q needs a distance", status)
+		}
+	case jobs.GeoNoAddress, jobs.GeoGeocodeFailed:
+		if hasKM {
+			return fmt.Errorf("geo status %q takes no distance", status)
+		}
+	default:
+		return fmt.Errorf("unknown geo status %q", status)
+	}
 	var d any
 	if hasKM {
 		d = km

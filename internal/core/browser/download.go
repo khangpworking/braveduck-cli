@@ -90,6 +90,48 @@ func binaryRelPath(version string) string {
 	}
 }
 
+// The browser binary's state is on disk, under the cache root:
+//
+//	absent                    no chromium-{version}/ binary
+//	downloading               <archive>.part: kept across runs, resumed
+//	staged                    cloak-stage-*/: being extracted
+//	ready                     chromium-{version}/<binary> exists
+//
+// cachedBinary is the one reader of "ready"; download is the one writer.
+// A staging dir left by a crash is removed once it is staleStageAfter old.
+const (
+	partSuffix      = ".part"
+	stagePattern    = "cloak-stage-*"
+	staleStageAfter = time.Hour
+)
+
+// cachedBuild is the pinned build's place in the cache.
+type cachedBuild struct {
+	root, tag, version, bin string
+	ready                   bool // downloaded and extracted
+}
+
+// cachedBinary locates the pinned build under the cache root and says
+// whether it is ready.
+func cachedBinary() (cachedBuild, error) {
+	tag, err := platformTag()
+	if err != nil {
+		return cachedBuild{}, err
+	}
+	version, ok := pinnedVersions[tag]
+	if !ok {
+		return cachedBuild{}, fmt.Errorf("cloakbrowser: no pinned version for %s", tag)
+	}
+	root, err := cacheRoot()
+	if err != nil {
+		return cachedBuild{}, err
+	}
+	c := cachedBuild{root: root, tag: tag, version: version, bin: filepath.Join(root, binaryRelPath(version))}
+	fi, err := os.Stat(c.bin)
+	c.ready = err == nil && !fi.IsDir()
+	return c, nil
+}
+
 // EnsureBinary returns the path to a ready-to-launch CloakBrowser Chromium,
 // downloading and extracting it on first use. CLOAKBROWSER_BINARY_PATH short-
 // circuits everything (bring-your-own binary); an already-cached build is reused.
@@ -97,29 +139,20 @@ func EnsureBinary(ctx context.Context) (string, error) {
 	if p := strings.TrimSpace(os.Getenv("CLOAKBROWSER_BINARY_PATH")); p != "" {
 		return p, nil
 	}
-	tag, err := platformTag()
+	c, err := cachedBinary()
 	if err != nil {
 		return "", err
 	}
-	version, ok := pinnedVersions[tag]
-	if !ok {
-		return "", fmt.Errorf("cloakbrowser: no pinned version for %s", tag)
+	if c.ready {
+		return c.bin, nil
 	}
-	root, err := cacheRoot()
-	if err != nil {
+	if err := download(ctx, c.root, c.tag, c.version); err != nil {
 		return "", err
 	}
-	binPath := filepath.Join(root, binaryRelPath(version))
-	if fi, err := os.Stat(binPath); err == nil && !fi.IsDir() {
-		return binPath, nil
-	}
-	if err := download(ctx, root, tag, version); err != nil {
-		return "", err
-	}
-	if _, err := os.Stat(binPath); err != nil {
+	if _, err := os.Stat(c.bin); err != nil {
 		return "", fmt.Errorf("cloakbrowser: binary missing after extract: %w", err)
 	}
-	return binPath, nil
+	return c.bin, nil
 }
 
 // Provisioned reports whether the browser is ready without a download (an
@@ -129,20 +162,20 @@ func Provisioned() bool {
 	if strings.TrimSpace(os.Getenv("CLOAKBROWSER_BINARY_PATH")) != "" {
 		return true
 	}
-	tag, err := platformTag()
-	if err != nil {
-		return false
+	c, err := cachedBinary()
+	return err == nil && c.ready
+}
+
+// removeStaleStaging deletes staging dirs older than staleStageAfter: a
+// crash mid-extract leaves one that nothing else removes. A younger one may
+// belong to an extraction still running in another process.
+func removeStaleStaging(root string, now time.Time) {
+	dirs, _ := filepath.Glob(filepath.Join(root, stagePattern))
+	for _, d := range dirs {
+		if fi, err := os.Stat(d); err == nil && fi.IsDir() && now.Sub(fi.ModTime()) > staleStageAfter {
+			_ = os.RemoveAll(d)
+		}
 	}
-	version, ok := pinnedVersions[tag]
-	if !ok {
-		return false
-	}
-	root, err := cacheRoot()
-	if err != nil {
-		return false
-	}
-	fi, err := os.Stat(filepath.Join(root, binaryRelPath(version)))
-	return err == nil && !fi.IsDir()
 }
 
 // download fetches, checksum-verifies, and extracts the Chromium archive into
@@ -184,13 +217,14 @@ func download(ctx context.Context, root, tag, version string) error {
 	// download can take hours: it is resumable (a fixed .part file kept across
 	// attempts and across runs) and only a *stall* aborts it, never its total
 	// duration. Nothing is trusted until the whole file matches the checksum.
-	tmpPath := filepath.Join(root, archiveName+".part")
+	tmpPath := filepath.Join(root, archiveName+partSuffix)
 	if err := fetchResumable(ctx, archiveURLs, tmpPath, want); err != nil {
 		return fmt.Errorf("cloakbrowser: download failed: %w", err)
 	}
 	defer os.Remove(tmpPath)
 
-	staging, err := os.MkdirTemp(root, "cloak-stage-*")
+	removeStaleStaging(root, time.Now())
+	staging, err := os.MkdirTemp(root, stagePattern)
 	if err != nil {
 		return err
 	}

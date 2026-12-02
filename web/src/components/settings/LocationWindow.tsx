@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Q, S, type Location, type Place } from '@/lib/settings'
 import { locale } from '@/lib/i18n'
+import { maxKmField, maxKmToSend, pinPlace, savedPin, type Pin } from '@/lib/location'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -54,16 +55,11 @@ function LocationForm({ saved, close }: { saved: Location; close: () => void }) 
   const { t } = useTranslation()
   const err = useErr()
   const qc = useQueryClient()
-  const [picked, setPicked] = useState<Place | null>(
-    saved.set && saved.lat !== undefined && saved.lng !== undefined ? { lat: saved.lat, lng: saved.lng, label: saved.label ?? '' } : null,
-  )
-  const [fromSaved, setFromSaved] = useState(saved.set)
-  const [maxKm, setMaxKm] = useState(String(saved.max_km || 10))
+  const [pin, setPin] = useState<Pin>(() => savedPin(saved))
+  const picked = pinPlace(pin)
+  const [maxKm, setMaxKm] = useState(maxKmField(saved))
   const [query, setQuery] = useState('')
-  const pick = (p: Place) => {
-    setPicked(p)
-    setFromSaved(false)
-  }
+  const pick = (place: Place) => setPin({ from: 'picked', place })
 
   const search = useMutation({ mutationFn: S.places })
   const done = () => {
@@ -113,12 +109,12 @@ function LocationForm({ saved, close }: { saved: Location; close: () => void }) 
       toast.error(t('Pick a place first: your current location, a search result, or a click on the map.'))
       return
     }
-    save.mutate({ ...picked, max_km: Number(maxKm) || 0 })
+    save.mutate({ ...picked, max_km: maxKmToSend(maxKm) })
   }
 
   const pinText = !picked
     ? t('Click the map to place your pin.')
-    : fromSaved
+    : pin.from === 'saved'
       ? t('Saved: {place} ({lat}, {lon})', { place: picked.label, lat: coord(picked.lat), lon: coord(picked.lng) })
       : t('Pin: {place}{lat}, {lon}', { place: picked.label ? picked.label + ' — ' : '', lat: coord(picked.lat), lon: coord(picked.lng) })
 

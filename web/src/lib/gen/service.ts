@@ -167,15 +167,15 @@ export interface Draft {
   body: string;
 }
 /**
- * Draft statuses.
+ * Draft statuses ("" = never had a draft).
  */
 export const DraftReady = "ready-to-review";
 /**
- * Draft statuses.
+ * Draft statuses ("" = never had a draft).
  */
 export const DraftSent = "sent";
 /**
- * Draft statuses.
+ * Draft statuses ("" = never had a draft).
  */
 export const DraftRejected = "rejected";
 
