@@ -2,11 +2,12 @@
 // choices, pay) by default; the whole Markdown file for whoever wants it.
 // The server writes only the lines the form owns, and every field the form
 // doesn't show goes back unchanged.
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronLeft, ChevronRight, CircleCheck, MapPin } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { usePhone } from '@/lib/usePhone'
 import { Q, S, openWindow, type Profile, type ProfileForm, type ProfileOptions } from '@/lib/settings'
 import { withDefaults } from '@/lib/money'
 import { Button } from '@/components/ui/button'
@@ -35,6 +36,10 @@ function ProfileBody({ close }: { close: () => void }) {
   return <ProfileEditor saved={form.data} profile={prof.data} close={close} />
 }
 
+// The editor shows one of two copies of the profile: the form or the whole
+// text. Switching saves the one showing, then shows the other (read back
+// from the server); a failed save keeps the current one. Close drops
+// unsaved edits.
 type Mode = 'form' | 'text'
 
 function ProfileEditor({ saved, profile, close }: {
@@ -191,8 +196,6 @@ function ProfileEditor({ saved, profile, close }: {
   )
 }
 
-const PHONE = '(max-width: 760px)'
-
 /**
  * The form's parts: all on one page on a computer; on a phone one part per
  * screen, with where you are and a button to the next, so a long form is a
@@ -200,14 +203,8 @@ const PHONE = '(max-width: 760px)'
  */
 function Chunked({ parts }: { parts: React.ReactNode[] }) {
   const { t } = useTranslation()
-  const [phone, setPhone] = useState(() => matchMedia(PHONE).matches)
+  const phone = usePhone()
   const [step, setStep] = useState(0)
-  useEffect(() => {
-    const m = matchMedia(PHONE)
-    const on = () => setPhone(m.matches)
-    m.addEventListener('change', on)
-    return () => m.removeEventListener('change', on)
-  }, [])
   if (!phone) return <>{parts}</>
   const last = step === parts.length - 1
   return (

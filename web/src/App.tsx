@@ -7,6 +7,7 @@ import { getJobs, getToday, jobChanged, patchJob, setOnUnauthorized, type Job, t
 import { STAGES, matches, sortJobs, stageName, todayEntries } from '@/lib/jobs'
 import { nextAfter, phoneScreen, selectedJob, undoMove } from '@/lib/board'
 import { PREF } from '@/lib/prefs'
+import { usePhone } from '@/lib/usePhone'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
@@ -28,18 +29,6 @@ import { SourceWarnings } from '@/components/settings/SourceAlerts'
 const QuickReview = lazy(() => import('@/components/board/QuickReview').then(m => ({ default: m.QuickReview })))
 const AddJob = lazy(() => import('@/components/board/AddJob').then(m => ({ default: m.AddJob })))
 
-const PHONE = '(max-width: 760px)'
-
-function usePhone() {
-  const [phone, setPhone] = useState(() => window.matchMedia(PHONE).matches)
-  useEffect(() => {
-    const m = window.matchMedia(PHONE)
-    const on = () => setPhone(m.matches)
-    m.addEventListener('change', on)
-    return () => m.removeEventListener('change', on)
-  }, [])
-  return phone
-}
 
 
 export default function App() {

@@ -45,3 +45,15 @@ test('quick review: choosing, asking, the next job, then done with a tally', () 
   // Opening again starts over.
   expect(review(s, { type: 'start', jobs: [job(5)] })).toEqual({ ...noReview, queue: [job(5)] })
 })
+
+test('the phone breakpoint is written once', async () => {
+  const { readFileSync, readdirSync, statSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const walk = (d: string): string[] =>
+    readdirSync(d).flatMap(f => {
+      const p = join(d, f)
+      return statSync(p).isDirectory() ? walk(p) : /\.tsx?$/.test(f) && !f.endsWith('.test.ts') ? [p] : []
+    })
+  const copies = walk(join(import.meta.dirname, '..')).filter(f => readFileSync(f, 'utf8').includes('max-width: 760px'))
+  expect(copies.map(f => f.split('/src/')[1])).toEqual(['lib/usePhone.ts'])
+})
