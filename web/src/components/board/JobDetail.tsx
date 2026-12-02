@@ -329,7 +329,9 @@ function MoveMenu({ job, onMove }: { job: Job; onMove: Move }) {
 /** The one main action for the job's stage. */
 function MainAction({ job, a, onMove }: { job: Job; a: JobActions; onMove: Move }) {
   const { t } = useTranslation()
-  const [asking, setAsking] = useState(false)
+  // Asking "did you send it?" after the user opened the posting or their
+  // mail app; a yes after the mail app also marks the draft sent (R-DOC05).
+  const [asking, setAsking] = useState<false | 'posting' | 'mail'>(false)
   useEffect(() => setAsking(false), [job.id])
   const platforms = useQuery({ queryKey: ['platforms'], queryFn: getPlatforms })
   const setup = useQuery({ queryKey: ['setup'], queryFn: getSetup })
@@ -366,7 +368,14 @@ function MainAction({ job, a, onMove }: { job: Job; a: JobActions; onMove: Move 
         <div className="space-y-2 text-center">
           <p className="text-lg font-semibold">{t('Did you send your CV?')}</p>
           <div className="flex gap-2">
-            <Button size="xl" className="flex-1" onClick={() => onMove(job, 'applied', { next: true })}>
+            <Button
+              size="xl"
+              className="flex-1"
+              onClick={() => {
+                onMove(job, 'applied', { next: true })
+                if (asking === 'mail') a.draft.sent.mutate()
+              }}
+            >
               {t('Yes, I applied')}
             </Button>
             {url && (
@@ -391,7 +400,7 @@ function MainAction({ job, a, onMove }: { job: Job; a: JobActions; onMove: Move 
     if (d && job.draft_status !== 'sent' && job.apply_method !== 'platform') {
       return (
         <Button asChild size="xl" className="w-full">
-          <a href={mailto(d)} onClick={() => setAsking(true)}>
+          <a href={mailto(d)} onClick={() => setAsking('mail')}>
             <Mail />
             {t('Send from my mail app')}
           </a>
@@ -400,7 +409,7 @@ function MainAction({ job, a, onMove }: { job: Job; a: JobActions; onMove: Move 
     }
     return (
       <Button asChild size="xl" className="w-full">
-        <a href={url} target="_blank" rel="noopener noreferrer" onClick={() => setAsking(true)}>
+        <a href={url} target="_blank" rel="noopener noreferrer" onClick={() => setAsking('posting')}>
           {t('Open the posting to apply')}
           <ArrowUpRight />
         </a>

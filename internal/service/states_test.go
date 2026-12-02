@@ -219,3 +219,29 @@ func TestJobsCarryFollowUpDue(t *testing.T) {
 		t.Fatal("still due right after a follow-up")
 	}
 }
+
+// The email draft's states: nothing to reject without a draft, and saying
+// "sent" twice records one sending.
+func TestDraftMoves(t *testing.T) {
+	s, id := docSvc(t)
+	ctx := context.Background()
+	if _, err := s.RejectDraft(ctx, id); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("reject with no draft = %v", err)
+	}
+	if j, _ := s.GetJob(ctx, id); j.DraftStatus != "" {
+		t.Fatalf("draft status with no draft = %q", j.DraftStatus)
+	}
+	s.SubmitDraft(ctx, id, Draft{To: "hr@duck.vn", Subject: "Application", Body: "Hello, I'd like to apply for this role."})
+	s.MarkDraftSent(ctx, id)
+	s.MarkDraftSent(ctx, id)
+	evs, _ := s.Activity(ctx, 50)
+	n := 0
+	for _, e := range evs {
+		if strings.HasPrefix(e.Message, "Application email sent") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("%d \"email sent\" lines for one email", n)
+	}
+}

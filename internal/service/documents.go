@@ -150,12 +150,42 @@ type Draft struct {
 	Body    string `json:"body"`
 }
 
-// Draft statuses.
+// Draft statuses ("" = never had a draft).
 const (
 	DraftReady    = "ready-to-review"
 	DraftSent     = "sent"
 	DraftRejected = "rejected"
 )
+
+// draftMoves lists the allowed draft_status changes. A new draft may replace
+// any old one; only a draft that exists can be sent or rejected.
+var draftMoves = map[string][]string{
+	"":            {DraftReady},
+	DraftReady:    {DraftReady, DraftSent, DraftRejected},
+	DraftSent:     {DraftReady, DraftRejected},
+	DraftRejected: {DraftReady},
+}
+
+// draftMoveOK reports whether draft_status may change from one value to another.
+func draftMoveOK(from, to string) bool {
+	for _, t := range draftMoves[from] {
+		if t == to {
+			return true
+		}
+	}
+	return false
+}
+
+// setDraft is the one writer of a job's draft and draft_status.
+func (s *Service) setDraft(ctx context.Context, j jobs.Job, draft, to string) error {
+	if !draftMoveOK(j.DraftStatus, to) {
+		if to == DraftRejected || to == DraftSent {
+			return fmt.Errorf("%w: there's no draft to mark as %s", ErrInvalid, to)
+		}
+		return fmt.Errorf("%w: this draft can't go from %q to %q", ErrInvalid, j.DraftStatus, to)
+	}
+	return notFound(s.st.SetDraft(ctx, j.ID, draft, to, s.now()))
+}
 
 // SubmitDraft stores an application email for job id, ready for review. An
 // empty To falls back to the job's contact email.
@@ -180,8 +210,8 @@ func (s *Service) SubmitDraft(ctx context.Context, id int64, d Draft) (jobs.Job,
 		return jobs.Job{}, fmt.Errorf("%w: the body must be 20-20000 characters", ErrInvalid)
 	}
 	raw, _ := json.Marshal(d)
-	if err := s.st.SetDraft(ctx, id, string(raw), DraftReady, s.now()); err != nil {
-		return jobs.Job{}, notFound(err)
+	if err := s.setDraft(ctx, j, string(raw), DraftReady); err != nil {
+		return jobs.Job{}, err
 	}
 	s.logEvent(ctx, "added", fmt.Sprintf("Email draft ready for %q", j.Title))
 	return s.GetJob(ctx, id)
@@ -197,8 +227,11 @@ func (s *Service) MarkDraftSent(ctx context.Context, id int64) (jobs.Job, error)
 	if j.DraftEmail == "" {
 		return jobs.Job{}, fmt.Errorf("%w: there's no draft to mark as sent", ErrInvalid)
 	}
-	if err := s.st.SetDraft(ctx, id, j.DraftEmail, DraftSent, s.now()); err != nil {
-		return jobs.Job{}, notFound(err)
+	if j.DraftStatus == DraftSent {
+		return j, nil // already recorded
+	}
+	if err := s.setDraft(ctx, j, j.DraftEmail, DraftSent); err != nil {
+		return jobs.Job{}, err
 	}
 	if _, err := s.markApplied(ctx, j, ""); err != nil {
 		return jobs.Job{}, err
@@ -212,8 +245,15 @@ func (s *Service) MarkDraftSent(ctx context.Context, id int64) (jobs.Job, error)
 
 // RejectDraft discards job id's draft.
 func (s *Service) RejectDraft(ctx context.Context, id int64) (jobs.Job, error) {
-	if err := s.st.SetDraft(ctx, id, "", DraftRejected, s.now()); err != nil {
-		return jobs.Job{}, notFound(err)
+	j, err := s.GetJob(ctx, id)
+	if err != nil {
+		return jobs.Job{}, err
+	}
+	if j.DraftEmail == "" {
+		return jobs.Job{}, fmt.Errorf("%w: there's no draft to discard", ErrInvalid)
+	}
+	if err := s.setDraft(ctx, j, "", DraftRejected); err != nil {
+		return jobs.Job{}, err
 	}
 	return s.GetJob(ctx, id)
 }
