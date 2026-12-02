@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/khangpworking/braveduck-cli/internal/core/cvfile"
 	"github.com/khangpworking/braveduck-cli/internal/core/markdown"
@@ -61,68 +62,177 @@ func (s *Service) BaseCV(ctx context.Context) (cv BaseCV, ok bool, err error) {
 // profile's "About me" section. If that section already has the user's own
 // text, it fails with ErrAboutMeFilled unless replace is set. Nothing is
 // written when the file can't be read.
+//
+// The upload's states: staged (the new file under a temporary name, the
+// upload journalled in the database) → profile written → recorded (the
+// file under its name, the base CV setting, the journal cleared). A failure
+// before the profile is written undoes the upload; a crash anywhere is
+// finished or undone by RecoverUpload, by whether the profile was written,
+// so the profile, the recorded CV and the files stay in step.
 func (s *Service) UploadCV(ctx context.Context, name string, data []byte, replace bool) (BaseCV, error) {
+	profileMu.Lock() // the profile's read-modify-write; SaveProfile takes it too
+	defer profileMu.Unlock()
+	s.recoverUpload(ctx)
+	up, err := s.stageUpload(ctx, name, data, replace)
+	if err != nil {
+		return BaseCV{}, err
+	}
+	if err := writePrivate(s.profilePath, []byte(up.Profile)); err != nil {
+		s.undoUpload(ctx, up)
+		return BaseCV{}, err
+	}
+	if err := s.finishUpload(ctx, up); err != nil {
+		return BaseCV{}, err // the journal stays: RecoverUpload finishes it
+	}
+	cv := up.CV
+	cv.ProfileFilled = profileFilled(up.Profile)
+	s.logEvent(ctx, "added", fmt.Sprintf("Uploaded your CV %q — its text is in your profile", cv.Name))
+	return cv, nil
+}
+
+// pendingUploadKey is the setting journalling an upload in progress ("" or
+// absent: none).
+const pendingUploadKey = "base_cv_pending"
+
+// pendingUpload is an upload between staged and recorded.
+type pendingUpload struct {
+	CV      BaseCV `json:"cv"`      // the record once done
+	Staged  string `json:"staged"`  // the new file, until it moves to CV.Path
+	Profile string `json:"profile"` // the profile with the new About me
+	Prev    string `json:"prev"`    // the CV file recorded before ("": none)
+}
+
+// stageUpload checks and reads the CV, writes it under a temporary name and
+// journals the upload. The caller holds profileMu.
+func (s *Service) stageUpload(ctx context.Context, name string, data []byte, replace bool) (pendingUpload, error) {
 	if s.profilePath == "" {
-		return BaseCV{}, errors.New("no data dir configured")
+		return pendingUpload{}, errors.New("no data dir configured")
 	}
 	if len(data) > cvfile.MaxBytes {
-		return BaseCV{}, fmt.Errorf("%w: the CV is over %d MB", ErrInvalid, cvfile.MaxBytes>>20)
+		return pendingUpload{}, fmt.Errorf("%w: the CV is over %d MB", ErrInvalid, cvfile.MaxBytes>>20)
 	}
 	kind, err := cvfile.Detect(name, data)
 	if err != nil {
-		return BaseCV{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+		return pendingUpload{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	text, err := cvfile.Text(ctx, kind, data)
 	if err != nil {
-		return BaseCV{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+		return pendingUpload{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if len([]rune(text)) > maxCVTextChars {
-		return BaseCV{}, fmt.Errorf("%w: the CV has over %d characters of text", ErrInvalid, maxCVTextChars)
+		return pendingUpload{}, fmt.Errorf("%w: the CV has over %d characters of text", ErrInvalid, maxCVTextChars)
 	}
-
-	profileMu.Lock() // the profile's read-modify-write; SaveProfile takes it too
-	defer profileMu.Unlock()
 	p, err := s.Profile(ctx)
 	if err != nil {
-		return BaseCV{}, err
+		return pendingUpload{}, err
 	}
 	updated, hadText := withAboutMe(p.Text, text)
 	if hadText && !replace {
-		return BaseCV{}, ErrAboutMeFilled
+		return pendingUpload{}, ErrAboutMeFilled
 	}
 
-	dir := filepath.Join(filepath.Dir(s.profilePath), "cv")
+	dir := s.cvDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return BaseCV{}, err
+		return pendingUpload{}, err
 	}
 	name = baseName(name)
 	path := filepath.Join(dir, safeFileName(name, kind))
-	prev, hadPrev, _ := s.BaseCV(ctx)
-	if err := writePrivate(path, data); err != nil {
-		return BaseCV{}, err
+	up := pendingUpload{
+		CV: BaseCV{Name: name, Kind: string(kind), Size: len(data), Path: path,
+			UploadedAt: s.now().UTC().Format("2006-01-02T15:04:05Z")},
+		Staged:  filepath.Join(dir, stagedPrefix+filepath.Base(path)),
+		Profile: updated,
 	}
-	if err := writePrivate(s.profilePath, []byte(updated)); err != nil {
-		return BaseCV{}, err
+	if prev, ok, _ := s.BaseCV(ctx); ok {
+		up.Prev = prev.Path
 	}
-	cv := BaseCV{Name: name, Kind: string(kind), Size: len(data), Path: path,
-		UploadedAt: s.now().UTC().Format("2006-01-02T15:04:05Z")}
-	b, _ := json.Marshal(cv)
+	if err := writePrivate(up.Staged, data); err != nil {
+		return pendingUpload{}, err
+	}
+	b, _ := json.Marshal(up)
+	if err := s.st.SetSetting(ctx, pendingUploadKey, string(b)); err != nil {
+		_ = os.Remove(up.Staged)
+		return pendingUpload{}, err
+	}
+	return up, nil
+}
+
+// finishUpload moves the staged file to its name and records the CV, then
+// removes the old file (and the PDF printed from an old .md/.html CV).
+func (s *Service) finishUpload(ctx context.Context, up pendingUpload) error {
+	if err := os.Rename(up.Staged, up.CV.Path); err != nil {
+		if _, serr := os.Stat(up.CV.Path); !errors.Is(err, os.ErrNotExist) || serr != nil {
+			return err // moved already (an earlier finish) is fine
+		}
+	}
+	b, _ := json.Marshal(up.CV)
 	if err := s.st.SetSetting(ctx, baseCVKey, string(b)); err != nil {
-		return BaseCV{}, err
+		return err
 	}
-	// Only now that the new CV is recorded: the old file, and the PDF
-	// printed from an old .md/.html CV.
-	if hadPrev {
-		for _, old := range []string{prev.Path, strings.TrimSuffix(prev.Path, filepath.Ext(prev.Path)) + ".pdf"} {
-			if old != path {
+	if err := s.st.SetSetting(ctx, pendingUploadKey, ""); err != nil {
+		return err
+	}
+	if up.Prev != "" {
+		for _, old := range []string{up.Prev, strings.TrimSuffix(up.Prev, filepath.Ext(up.Prev)) + ".pdf"} {
+			if old != up.CV.Path {
 				_ = os.Remove(old)
 			}
 		}
 	}
-	cv.ProfileFilled = profileFilled(updated)
-	s.logEvent(ctx, "added", fmt.Sprintf("Uploaded your CV %q — its text is in your profile", cv.Name))
-	return cv, nil
+	return nil
 }
+
+// undoUpload drops a staged upload whose profile wasn't written.
+func (s *Service) undoUpload(ctx context.Context, up pendingUpload) {
+	_ = os.Remove(up.Staged)
+	_ = s.st.SetSetting(ctx, pendingUploadKey, "")
+}
+
+// RecoverUpload finishes or undoes an upload a crash interrupted, and
+// removes temporary files a crash left beside the profile and the CVs.
+// The scheduler runs it at start.
+func (s *Service) RecoverUpload(ctx context.Context) {
+	profileMu.Lock()
+	defer profileMu.Unlock()
+	s.recoverUpload(ctx)
+}
+
+// strayAfter is how old a temporary file must be to be a crash's leftover,
+// not another process's write in progress.
+const strayAfter = time.Hour
+
+const stagedPrefix = ".upload-"
+
+func (s *Service) recoverUpload(ctx context.Context) {
+	if s.profilePath == "" {
+		return
+	}
+	if v, ok, err := s.st.Setting(ctx, pendingUploadKey); err == nil && ok && v != "" {
+		var up pendingUpload
+		if json.Unmarshal([]byte(v), &up) != nil {
+			_ = s.st.SetSetting(ctx, pendingUploadKey, "")
+		} else if cur, err := os.ReadFile(s.profilePath); err == nil && string(cur) == up.Profile {
+			_ = s.finishUpload(ctx, up)
+		} else {
+			s.undoUpload(ctx, up)
+		}
+	}
+	for _, dir := range []string{filepath.Dir(s.profilePath), s.cvDir()} {
+		entries, _ := os.ReadDir(dir)
+		for _, e := range entries {
+			n := e.Name()
+			if !strings.HasPrefix(n, ".tmp-") && !(dir == s.cvDir() && strings.HasPrefix(n, stagedPrefix)) {
+				continue
+			}
+			if fi, err := e.Info(); err == nil && fi.Mode().IsRegular() && time.Since(fi.ModTime()) > strayAfter {
+				_ = os.Remove(filepath.Join(dir, n))
+			}
+		}
+	}
+}
+
+// cvDir holds the uploaded CV.
+func (s *Service) cvDir() string { return filepath.Join(filepath.Dir(s.profilePath), "cv") }
 
 // baseCVFile is the base CV as a file job sites take (PDF or .docx): PDF and
 // .docx as uploaded, Markdown and HTML printed to PDF. "" when there's none.
