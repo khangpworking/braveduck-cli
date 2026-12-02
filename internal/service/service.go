@@ -521,11 +521,17 @@ func (s *Service) SetKeywords(ctx context.Context, sets keyword.Sets) (keyword.S
 // CrawlStatus reports per-source crawl health and today's find count.
 func (s *Service) CrawlStatus(ctx context.Context) (store.CrawlStatusView, error) {
 	v, err := s.st.CrawlStatus(ctx, s.now(), s.builtinSources())
-	off, _ := s.sourcesOff(ctx)
+	builtin := s.builtinSources()
+	noTerms := s.noSearchTerms(ctx)
 	for i, src := range v.Sources {
 		v.Sources[i].Task = isTaskSource(src.Name)
-		if off[src.Name] {
-			v.Sources[i].Healthy = true // turned off: its silence is expected
+		switch _, ok := builtin[src.Name]; {
+		case !s.SourceOn(ctx, src.Name):
+			v.Sources[i].Healthy = true // turned off on the board: its silence is expected
+		case ok && src.LastError == "" && s.skipReason(ctx, src.Name, noTerms) != "":
+			// Skipped on purpose (R-CRW05): going quiet isn't a failure,
+			// but a failed last run still shows.
+			v.Sources[i].Healthy = true
 		}
 	}
 	return v, err
@@ -544,6 +550,9 @@ func (s *Service) ReportCrawl(ctx context.Context, source string, ok bool, reaso
 		return fmt.Errorf("%w: source %q: use lowercase letters, digits, - or _", ErrInvalid, source)
 	}
 	reason = strings.TrimSpace(reason)
+	if !ok && reason == "" {
+		reason = "failed (no reason given)" // a failure must read as one (R-CRW08)
+	}
 	if len(reason) > 300 {
 		reason = reason[:300]
 	}
