@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { getJobs, getToday, jobChanged, patchJob, setOnUnauthorized, type Job, type Status } from '@/lib/api'
 import { STAGES, matches, sortJobs, stageName, todayEntries } from '@/lib/jobs'
+import { nextAfter, phoneScreen, selectedJob, undoMove } from '@/lib/board'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
@@ -87,7 +88,7 @@ export default function App() {
     if (view === 'today') return today.map(e => e.job)
     return sortJobs(jobs.filter(j => j.status === view && matches(j, query)), sort)
   }, [jobs, view, today, query, sort])
-  const current = rows.find(j => j.id === cur) ?? (phone ? null : (rows[0] ?? null))
+  const current = selectedJob(rows, cur, phone)
   const count = (s: Status) => jobs.filter(j => j.status === s).length
 
   // On a phone the detail is its own screen, so the phone's Back button
@@ -121,8 +122,7 @@ export default function App() {
   })
   // Go on to the next job in the list, the way a person works through it.
   const goNext = useCallback((job: Job) => {
-    const i = rows.findIndex(r => r.id === job.id)
-    setCur((rows[i + 1] ?? rows[i - 1])?.id ?? null)
+    setCur(nextAfter(rows, job.id))
     if (phone) back()
   }, [rows, phone, back])
   const mutate = save.mutate
@@ -133,7 +133,7 @@ export default function App() {
       {
         onSuccess: () =>
           toast(t('Moved to {stage}', { stage: t(stageName(to)) }), {
-            action: { label: t('Undo'), onClick: () => mutate({ id: job.id, status: job.status }) },
+            action: { label: t('Undo'), onClick: () => mutate(undoMove(job)) },
           }),
       },
     )
@@ -240,7 +240,7 @@ export default function App() {
         </div>
       )}
       {phone ? (
-        phoneJob && current ? (
+        phoneScreen(phoneJob, current) === 'detail' ? (
           <JobDetail job={current} phone onBack={back} onMove={move} onDeleted={goNext} />
         ) : (
           <div className="min-h-dvh">
