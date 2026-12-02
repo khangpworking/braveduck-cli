@@ -13,6 +13,7 @@ import (
 	"github.com/khangpworking/braveduck-cli/internal/core/jobs"
 	"github.com/khangpworking/braveduck-cli/internal/core/keyword"
 	"github.com/khangpworking/braveduck-cli/internal/core/scrape"
+	"github.com/khangpworking/braveduck-cli/internal/store"
 )
 
 // Crawling: braveduck's own crawlers (VietnamWorks…) fetch new jobs for the
@@ -427,7 +428,7 @@ func (s *Service) runDue(ctx context.Context) {
 // platformConnected reports whether id has a saved, not-expired session.
 func (s *Service) platformConnected(ctx context.Context, id string) bool {
 	ps, err := s.st.GetSession(ctx, id)
-	return err == nil && ps.Status != "expired"
+	return err == nil && ps.Status != store.SessionExpired
 }
 
 // IsBuiltinSource reports whether braveduck runs source itself.

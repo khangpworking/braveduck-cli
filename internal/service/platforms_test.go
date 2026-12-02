@@ -24,6 +24,7 @@ type fakeBrowser struct {
 	probeAccount string // label the account page shows
 	loginAccount string // label the login page shows ("" = none, like real TopCV)
 	loginErr     error
+	probeErr     error         // the check page couldn't be loaded at all
 	loginWait    chan struct{} // if set, login blocks until closed
 	seeds        []string
 	logins       atomic.Int32
@@ -54,6 +55,9 @@ func (f *fakeBrowser) login(_ context.Context, _ platform.Platform, seed string,
 }
 
 func (f *fakeBrowser) probe(context.Context, platform.Platform, browser.Session, string) (browser.ProbeResult, error) {
+	if f.probeErr != nil {
+		return browser.ProbeResult{}, f.probeErr
+	}
 	r := browser.ProbeResult{State: f.probeState}
 	if r.State == store.SessionConnected {
 		r.Account = f.probeAccount

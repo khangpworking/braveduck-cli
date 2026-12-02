@@ -11,6 +11,7 @@ import (
 	"github.com/khangpworking/braveduck-cli/internal/core/browser"
 	"github.com/khangpworking/braveduck-cli/internal/core/platform"
 	"github.com/khangpworking/braveduck-cli/internal/service"
+	"github.com/khangpworking/braveduck-cli/internal/store"
 )
 
 func cmdPlatforms(ctx context.Context, svc *service.Service, args []string) error {
@@ -50,11 +51,11 @@ func cmdPlatforms(ctx context.Context, svc *service.Service, args []string) erro
 
 func statusLine(st service.PlatformStatus) string {
 	switch st.Status {
-	case "connected":
+	case store.SessionConnected:
 		return "logged in ✓"
-	case "expired":
+	case store.SessionExpired:
 		return "logged out — run: braveduck login " + st.ID
-	case "unknown":
+	case store.SessionUnknown:
 		return "saved, but couldn't confirm the login (the site's check isn't verified yet)"
 	}
 	return strings.ReplaceAll(st.Status, "_", " ")
