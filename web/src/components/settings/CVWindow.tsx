@@ -6,7 +6,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CircleCheck, Download, Upload } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { ApiError } from '@/lib/api'
+import { uploadAsking, uploadProblem } from '@/lib/cvUpload'
 import { Q, S, download, uploadCV } from '@/lib/settings'
 import { ago } from '@/lib/schedule'
 import { Button } from '@/components/ui/button'
@@ -22,20 +22,16 @@ export function CVWindow(p: WinProps) {
   const [over, setOver] = useState(false)
   const [problem, setProblem] = useState('')
   const up = useMutation({
-    mutationFn: async (file: File) => {
-      try {
-        return await uploadCV(file, false)
-      } catch (e) {
-        if (!(e instanceof ApiError && e.status === 409)) throw e
-        const ok = await confirm({
-          title: t(e.message),
-          body: t('OK replaces it with the text of {file}.', { file: file.name }),
-          ok: t('Replace it'),
-        })
-        if (!ok) return null
-        return uploadCV(file, true)
-      }
-    },
+    mutationFn: (file: File) =>
+      uploadAsking(
+        replace => uploadCV(file, replace),
+        e =>
+          confirm({
+            title: t(e.message),
+            body: t('OK replaces it with the text of {file}.', { file: file.name }),
+            ok: t('Replace it'),
+          }),
+      ),
     onMutate: () => setProblem(''),
     onSuccess: cv => {
       if (!cv) return
@@ -44,8 +40,7 @@ export function CVWindow(p: WinProps) {
     },
     onError: (e: Error) => {
       // Most CV errors are translated without the "invalid input: " in front.
-      const full = t(e.message)
-      setProblem(full !== e.message ? full : t(e.message.replace(/^invalid input: /, '')))
+      setProblem(uploadProblem(e.message, t))
     },
   })
   const upload = (f: File) => !up.isPending && up.mutate(f)
