@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/khangpworking/braveduck-cli/internal/core/geo"
 	"github.com/khangpworking/braveduck-cli/internal/core/jobs"
@@ -112,6 +113,10 @@ type DistanceResult struct {
 	Pending  int `json:"pending"`  // addresses left for a later pass (lookup cap)
 }
 
+// geocodeRetryAfter is how long an address the geocoder could not find is
+// trusted as "not found" before it is looked up again (R-LOC03).
+var geocodeRetryAfter = 30 * 24 * time.Hour
+
 // MaxLookupsPerPass keeps address lookups light (OpenStreetMap policy).
 const MaxLookupsPerPass = 20
 
@@ -145,6 +150,9 @@ func (s *Service) UpdateDistances(ctx context.Context, maxLookups int) (Distance
 		g, cached, err := s.st.GetGeocode(ctx, key)
 		if err != nil {
 			return res, err
+		}
+		if cached && !g.Found && s.now().Sub(g.At) >= geocodeRetryAfter {
+			cached = false // "not found" long ago: the map may know it now
 		}
 		if !cached {
 			if res.Lookups >= maxLookups {
