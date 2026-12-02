@@ -245,3 +245,70 @@ func TestDraftMoves(t *testing.T) {
 		t.Fatalf("%d \"email sent\" lines for one email", n)
 	}
 }
+
+// A job moved to Applied by mistake and moved back (or the move undone) gets
+// its posting's closing date back, with its deadline clock (owner decision
+// 2026-12-02, Q11).
+func TestLeavingAppliedRestoresDeadline(t *testing.T) {
+	s := newSvc(t)
+	ctx := context.Background()
+	deadline := jobs.ExpirePrefix + s.now().AddDate(0, 0, 5).Format("2006-01-02")
+	for _, back := range []string{jobs.StageSaved, jobs.StageWaiting, jobs.StageClosed} {
+		from := back
+		id, err := s.st.Add(ctx, jobs.Job{Title: "Analyst " + back, Status: from, ExpiresAt: deadline}, s.now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		applied, _ := s.SetStatus(ctx, id, jobs.StageApplied)
+		if jobs.ParseExpiry(applied.ExpiresAt).Kind != jobs.KindApplied {
+			t.Fatalf("%s -> applied: expires_at %q", from, applied.ExpiresAt)
+		}
+		got, err := s.SetStatus(ctx, id, back)
+		if err != nil || got.ExpiresAt != deadline {
+			t.Fatalf("applied -> %s: expires_at %q, want %q (%v)", back, got.ExpiresAt, deadline, err)
+		}
+		if back != jobs.StageClosed && (got.Clock == nil || got.Clock.Kind != "deadline") {
+			t.Fatalf("applied -> %s: no deadline clock: %+v", back, got.Clock)
+		}
+	}
+	// A job swept out of Applied keeps its applied date in Closed; moving it
+	// to Saved still brings the closing date back.
+	id, _ := s.st.Add(ctx, jobs.Job{Title: "Swept", Status: jobs.StageSaved, ExpiresAt: deadline}, s.now())
+	s.SetStatus(ctx, id, jobs.StageApplied)
+	cur, _ := s.st.Get(ctx, id)
+	if ok, err := s.st.CloseIfUnchanged(ctx, id, cur.Status, cur.UpdatedAt, sweptNote+" no answer.", s.now()); !ok || err != nil {
+		t.Fatalf("sweep close = %v %v", ok, err)
+	}
+	if got, _ := s.SetStatus(ctx, id, jobs.StageSaved); got.ExpiresAt != deadline {
+		t.Fatalf("swept, then saved: expires_at %q, want %q", got.ExpiresAt, deadline)
+	}
+}
+
+// Applying to a Closed job starts the same no-answer countdown as applying
+// from Saved, so the sweep closes it again after 27 days without an answer
+// (owner decision 2026-12-02, Q12).
+func TestApplyFromClosedStartsCountdown(t *testing.T) {
+	s := newSvc(t)
+	ctx := context.Background()
+	today := jobs.AppliedPrefix + s.now().Format("2006-01-02")
+	old := jobs.AppliedPrefix + s.now().AddDate(0, 0, -60).Format("2006-01-02")
+	for _, start := range []string{"", jobs.ExpirePrefix + "2026-01-01", old} {
+		id, _ := s.st.Add(ctx, jobs.Job{Title: "Closed", Status: jobs.StageClosed, ExpiresAt: start}, s.now())
+		got, err := s.SetStatus(ctx, id, jobs.StageApplied)
+		if err != nil || got.ExpiresAt != today {
+			t.Fatalf("closed (%q) -> applied: expires_at %q, want %q (%v)", start, got.ExpiresAt, today, err)
+		}
+		if got.Clock == nil || got.Clock.Kind != "applied" {
+			t.Fatalf("closed -> applied: no countdown: %+v", got.Clock)
+		}
+		if note := sweepNote(got, s.now().AddDate(0, 0, jobs.ApplySilenceDays+jobs.ClearGraceDays+1)); note == "" {
+			t.Fatalf("closed (%q) -> applied: never swept again", start)
+		}
+	}
+	// The assisted-apply "yes, I sent it" path from Closed does the same.
+	s2, aid := applySvc(t)
+	s2.SetStatus(ctx, aid, jobs.StageClosed)
+	if j, err := s2.ConfirmApplied(ctx, aid, true); err != nil || jobs.ParseExpiry(j.ExpiresAt).Kind != jobs.KindApplied {
+		t.Fatalf("confirm from closed: %q, %v", j.ExpiresAt, err)
+	}
+}

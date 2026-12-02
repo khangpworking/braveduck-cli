@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const cvMD = "# Nguyễn Văn Khang\n\n## Kinh nghiệm\n- Công ty TNHH Vịt Vàng: 40 workflow n8n, giảm 60% thời gian báo cáo\n"
@@ -138,5 +139,81 @@ func TestApplyUsesBaseCVWithoutATailoredOne(t *testing.T) {
 	s.SubmitCV(ctx, j.ID, "# A\n\n## Experience\n- tailored for this job, long enough to be kept")
 	if prep, _ := s.PrepareApply(ctx, j.ID); !strings.Contains(prep.CVPDF, "/cvs/job-") {
 		t.Fatalf("tailored CV not used: %+v", prep)
+	}
+}
+
+// An upload that fails after reading the file (here: the database is gone)
+// leaves the profile and the CV folder as they were: the profile's text, the
+// recorded CV and the files stay in step.
+func TestUploadCVFailureLeavesProfileAndFiles(t *testing.T) {
+	s, profile := newRatingSvc(t)
+	ctx := context.Background()
+	first, err := s.UploadCV(ctx, "first.md", []byte(cvMD), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(profile)
+	s.st.Close()
+	if _, err := s.UploadCV(ctx, "second.md", []byte(strings.ReplaceAll(cvMD, "Vịt Vàng", "Hoa Sen")), true); err == nil {
+		t.Fatal("upload with a closed database succeeded")
+	}
+	if after, _ := os.ReadFile(profile); string(after) != string(before) {
+		t.Fatalf("the profile changed although the CV wasn't recorded:\n%s", after)
+	}
+	entries, _ := os.ReadDir(filepath.Dir(first.Path))
+	if len(entries) != 1 || entries[0].Name() != filepath.Base(first.Path) {
+		t.Fatalf("cv folder = %v, want only %s", entries, filepath.Base(first.Path))
+	}
+}
+
+// A crash in the middle of an upload is finished or undone at the next
+// start, by whether the profile was already written; stray temporary files
+// are removed.
+func TestUploadCVCrashRecovered(t *testing.T) {
+	for _, profileWritten := range []bool{false, true} {
+		s, profile := newRatingSvc(t)
+		ctx := context.Background()
+		first, err := s.UploadCV(ctx, "first.md", []byte(cvMD), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Dir(first.Path)
+		// The state a crash leaves: the new file staged, the upload journalled,
+		// maybe the profile written, the CV not yet recorded.
+		up, err := s.stageUpload(ctx, "second.md", []byte(strings.ReplaceAll(cvMD, "Vịt Vàng", "Hoa Sen")), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if profileWritten {
+			if err := writePrivate(profile, []byte(up.Profile)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		old := time.Now().Add(-2 * time.Hour)
+		for _, f := range []string{filepath.Join(dir, ".tmp-123"), filepath.Join(filepath.Dir(profile), ".tmp-456")} {
+			os.WriteFile(f, []byte("half"), 0o600)
+			os.Chtimes(f, old, old)
+		}
+
+		s.RecoverUpload(ctx)
+		cv, ok, _ := s.BaseCV(ctx)
+		text, _ := os.ReadFile(profile)
+		if profileWritten {
+			if !ok || cv.Name != "second.md" || !strings.Contains(string(text), "Hoa Sen") {
+				t.Fatalf("written profile, recorded CV %+v %v", cv, ok)
+			}
+		} else if !ok || cv.Name != "first.md" || strings.Contains(string(text), "Hoa Sen") {
+			t.Fatalf("unwritten profile, recorded CV %+v %v:\n%s", cv, ok, text)
+		}
+		entries, _ := os.ReadDir(dir)
+		if len(entries) != 1 || entries[0].Name() != filepath.Base(cv.Path) {
+			t.Fatalf("cv folder after recovery = %v", entries)
+		}
+		if _, err := os.Stat(filepath.Join(filepath.Dir(profile), ".tmp-456")); !os.IsNotExist(err) {
+			t.Fatal("a stray temporary file next to the profile was left")
+		}
+		if v, _, _ := s.st.Setting(ctx, pendingUploadKey); v != "" {
+			t.Fatalf("journal left: %q", v)
+		}
 	}
 }

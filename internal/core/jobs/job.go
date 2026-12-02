@@ -72,11 +72,14 @@ type Job struct {
 	ContactEmail  string `json:"contact_email"`
 
 	// Timestamps / lifecycle.
-	ExpiresAt      string `json:"expires_at"` // the expires_at grammar value (see parseExpiry)
-	FollowupSentAt string `json:"followup_sent_at"`
-	SavedAt        string `json:"saved_at"`
-	CreatedAt      string `json:"created_at"`
-	UpdatedAt      string `json:"updated_at"`
+	ExpiresAt string `json:"expires_at"` // the expires_at grammar value (see parseExpiry)
+	// DeadlineBeforeApplied keeps the posting's expires_at value while the
+	// applied date holds the field, so leaving Applied can restore it.
+	DeadlineBeforeApplied string `json:"-"`
+	FollowupSentAt        string `json:"followup_sent_at"`
+	SavedAt               string `json:"saved_at"`
+	CreatedAt             string `json:"created_at"`
+	UpdatedAt             string `json:"updated_at"`
 
 	// Per-platform recruiter-view status sync.
 	TopcvStatus string `json:"topcv_status"`

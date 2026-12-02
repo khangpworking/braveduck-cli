@@ -628,5 +628,8 @@
   "{group}: take its job posts": "{group}: lấy bài tuyển dụng",
   "{site}: bring its jobs to my board": "{site}: đưa việc lên bảng",
   "{site}: its jobs come to your board again": "{site}: việc lại lên bảng của bạn",
-  "{site}: off — its jobs no longer come to your board": "{site}: đã tắt — việc từ đây không lên bảng nữa"
+  "{site}: off — its jobs no longer come to your board": "{site}: đã tắt — việc từ đây không lên bảng nữa",
+  "Drop your unsaved changes?": "Bỏ những thay đổi chưa lưu?",
+  "Your profile has changes you haven't saved. Cancel to go back and save them.": "Hồ sơ của bạn có thay đổi chưa lưu. Bấm Huỷ để quay lại và lưu.",
+  "Drop changes": "Bỏ thay đổi"
 }

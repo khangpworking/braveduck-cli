@@ -156,16 +156,23 @@ func TestKeychainUsedWhenAvailable(t *testing.T) {
 	}
 }
 
-func TestHangingKeychainFallsBackQuickly(t *testing.T) {
+// A keychain that doesn't answer stops braveduck with a clear error instead
+// of a new key file, which would lose every saved login (owner decision
+// 2026-12-02, Q19). It gives up within the time limit.
+func TestHangingKeychainStopsWithoutNewKey(t *testing.T) {
 	t.Setenv(PassphraseEnv, "")
 	useKeyring(t, &fakeKeyring{block: true})
+	dir := t.TempDir()
 	start := time.Now()
-	v, err := Open(t.TempDir())
-	if err != nil || v.Source != SourceKeyFile {
-		t.Fatalf("source = %q (%v), want key file fallback", v.Source, err)
+	v, err := Open(dir)
+	if !errors.Is(err, ErrKeychainNoAnswer) || v != nil {
+		t.Fatalf("Open with a silent keychain = %v, %v; want ErrKeychainNoAnswer", v, err)
 	}
 	if d := time.Since(start); d > keyringTimeout+2*time.Second {
-		t.Fatalf("fallback took %v", d)
+		t.Fatalf("gave up after %v", d)
+	}
+	if _, err := os.Stat(filepath.Join(dir, keyFileName)); !os.IsNotExist(err) {
+		t.Fatalf("a new key file was made: %v", err)
 	}
 }
 

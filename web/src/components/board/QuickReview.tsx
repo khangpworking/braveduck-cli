@@ -6,7 +6,7 @@ import { ArrowUpRight, Check, ChevronRight, PartyPopper, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { Job, Status } from '@/lib/api'
 import { GRADES, grade, postingUrl, reasons } from '@/lib/jobs'
-import { noReview, review, reviewStep, type Tally } from '@/lib/board'
+import { noReview, review, reviewKey, reviewStep, type Tally } from '@/lib/board'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Progress } from '@/components/ui/progress'
@@ -49,12 +49,11 @@ export function QuickReview({ jobs, open, onOpenChange, onMove }: {
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return
-      const k = e.key.toLowerCase()
-      if (k === 'enter' || k === 'o') openPosting()
-      else if (k === 'a' || (asking && k === 'y')) applied()
-      else if (k === 'x') skip()
-      else if (k === 'arrowright' || k === 'l' || k === ' ') later()
+      const act = reviewKey(e, asking)
+      if (act === 'open') openPosting()
+      else if (act === 'applied') applied()
+      else if (act === 'skip') skip()
+      else if (act === 'later') later()
       else return
       e.preventDefault()
     }

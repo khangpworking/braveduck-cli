@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Job } from './api'
-import { nextAfter, noReview, phoneScreen, review, reviewStep, selectedJob, undoMove, type Review } from './board'
+import { nextAfter, noReview, phoneScreen, review, reviewKey, reviewStep, selectedJob, undoMove, type Review } from './board'
 
 const job = (id: number, status: Job['status'] = 'saved') => ({ id, status }) as Job
 const rows = [job(1), job(2), job(3)]
@@ -56,4 +56,20 @@ test('the phone breakpoint is written once', async () => {
     })
   const copies = walk(join(import.meta.dirname, '..')).filter(f => readFileSync(f, 'utf8').includes('max-width: 760px'))
   expect(copies.map(f => f.split('/src/')[1])).toEqual(['lib/usePhone.ts'])
+})
+
+// Owner decision 2026-12-02 (Q21d): holding a key answers one job, not one
+// after another.
+test('quick review keys: a held key repeats nothing', () => {
+  const key = (k: string, more: Partial<KeyboardEvent> = {}) => ({ key: k, repeat: false, ctrlKey: false, metaKey: false, altKey: false, ...more })
+  expect(reviewKey(key('x'), false)).toBe('skip')
+  expect(reviewKey(key('X'), false)).toBe('skip')
+  expect(reviewKey(key('x', { repeat: true }), false)).toBeNull()
+  expect(reviewKey(key('a', { repeat: true }), false)).toBeNull()
+  expect(reviewKey(key('ArrowRight', { repeat: true }), false)).toBeNull()
+  expect(reviewKey(key('Enter'), false)).toBe('open')
+  expect(reviewKey(key('y'), false)).toBeNull()
+  expect(reviewKey(key('y'), true)).toBe('applied')
+  expect(reviewKey(key(' '), false)).toBe('later')
+  expect(reviewKey(key('x', { ctrlKey: true }), false)).toBeNull()
 })

@@ -2,18 +2,19 @@
 // choices, pay) by default; the whole Markdown file for whoever wants it.
 // The server writes only the lines the form owns, and every field the form
 // doesn't show goes back unchanged.
-import { Fragment, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronLeft, ChevronRight, CircleCheck, MapPin } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { usePhone } from '@/lib/usePhone'
-import { Q, S, openWindow, type Profile, type ProfileForm, type ProfileOptions } from '@/lib/settings'
+import { Q, S, guardLeaving, openWindow, profileDirty, type Profile, type ProfileForm, type ProfileOptions } from '@/lib/settings'
 import { withDefaults } from '@/lib/money'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Progress } from '@/components/ui/progress'
 import { Textarea } from '@/components/ui/textarea'
+import { confirm } from './Confirm'
 import { Body, ChoiceField, Field, Footer, Loading, MoneyField, Problem, Section, TagsField, Win, afterBlur, useErr, useFresh, type WinProps } from './parts'
 
 export function ProfileWindow(p: WinProps) {
@@ -38,8 +39,9 @@ function ProfileBody({ close }: { close: () => void }) {
 
 // The editor shows one of two copies of the profile: the form or the whole
 // text. Switching saves the one showing, then shows the other (read back
-// from the server); a failed save keeps the current one. Close drops
-// unsaved edits.
+// from the server); a failed save keeps the current one. Closing the window
+// or opening another one (Location) with unsaved edits asks first (owner
+// decision 2026-12-02).
 type Mode = 'form' | 'text'
 
 function ProfileEditor({ saved, profile, close }: {
@@ -57,6 +59,22 @@ function ProfileEditor({ saved, profile, close }: {
   const [filled, setFilled] = useState(profile.filled)
   const latest = useRef({ form, text, mode })
   latest.current = { form, text, mode }
+  // The copies as last saved (or loaded): what "unsaved" is measured from.
+  const saved_ = useRef({ form, text })
+  useEffect(
+    () =>
+      guardLeaving(async () => {
+        await new Promise<void>(r => afterBlur(r)) // a tag still being typed counts
+        if (!profileDirty(saved_.current, latest.current)) return true
+        return confirm({
+          title: t('Drop your unsaved changes?'),
+          body: t("Your profile has changes you haven't saved. Cancel to go back and save them."),
+          ok: t('Drop changes'),
+          danger: true,
+        })
+      }),
+    [t],
+  )
   const set =
     <K extends keyof ProfileForm>(k: K) =>
     (v: ProfileForm[K]) =>
@@ -66,15 +84,18 @@ function ProfileEditor({ saved, profile, close }: {
   const save = useMutation({
     mutationFn: async () => {
       const { form, text, mode } = latest.current
+      let savedForm = saved_.current.form
       if (mode === 'form') {
         const r = await S.saveProfileForm(form)
-        setForm({ ...r.form, min_pay: withDefaults(r.form.min_pay) })
+        savedForm = { ...r.form, min_pay: withDefaults(r.form.min_pay) }
+        setForm(savedForm)
       } else {
         await S.saveProfile(text)
       }
       const p = await S.profile()
       setText(p.text)
       setFilled(p.filled)
+      saved_.current = { form: savedForm, text: p.text }
     },
     onSuccess: () => {
       for (const k of [Q.profile, Q.profileForm, Q.setup, Q.cv]) void qc.invalidateQueries({ queryKey: k })
@@ -88,7 +109,9 @@ function ProfileEditor({ saved, profile, close }: {
         onSuccess: async () => {
           if (latest.current.mode === 'text') {
             const r = await S.profileForm()
-            setForm({ ...r.form, min_pay: withDefaults(r.form.min_pay) })
+            const f = { ...r.form, min_pay: withDefaults(r.form.min_pay) }
+            setForm(f)
+            saved_.current = { ...saved_.current, form: f }
           }
           setMode(m => (m === 'form' ? 'text' : 'form'))
         },

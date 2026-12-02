@@ -20,11 +20,21 @@ Edited text fields SHALL be trimmed; a title MUST NOT be blank; and a field MUST
 - **THEN** the edit fails with "title can't be blank" and the job is unchanged
 
 ### Requirement: R-PIP03 Applying starts the no-answer clock
-Moving a job from Saved or Waiting to Applied SHALL record today as its applied date, unless the job already has an applied date. That date drives Today's follow-ups and the no-answer sweep.
+Moving a job from Saved or Waiting to Applied SHALL record today as its applied date, unless the job already has an applied date. Moving a job from Closed to Applied SHALL record today as a new applied date, the same 27-day countdown as applying from Saved. That date drives Today's follow-ups and the no-answer sweep. The posting's closing date SHALL be kept aside while the job is applied: moving the job back from Applied, Interview or Offer to Saved, Waiting or Closed (by hand or by Undo) SHALL restore the closing date it had before.
+
+Owner decisions, 2026-12-02: "applying from Closed starts the same 27-day countdown as from Saved" (Q12); "moving a job back from Applied (or Undo) restores the closing date it had before. Small database addition allowed." (Q11).
 
 #### Scenario: Move to Applied
 - **WHEN** a Saved job with no applied date is moved to Applied on 2026-11-20
 - **THEN** its applied date is 2026-11-20
+
+#### Scenario: Apply from Closed
+- **WHEN** a Closed job is moved to Applied on 2026-11-20
+- **THEN** its applied date is 2026-11-20 and the sweep closes it 27 days later if no answer comes
+
+#### Scenario: Moved back by mistake
+- **WHEN** a Saved job whose posting closes on 2026-12-10 is moved to Applied and then back to Saved
+- **THEN** it shows the 2026-12-10 deadline clock again
 
 ### Requirement: R-PIP04 Expiry sweep moves stale jobs to Closed
 While the board runs, an hourly sweep SHALL move to Closed: a Saved or Waiting job whose posting deadline passed 7 or more days ago, and an Applied job with no answer 27 days (20 days of silence plus 7 days of countdown) after its applied date. Each moved job SHALL get a note that starts "Closed automatically:" and says why. Nothing is deleted. Pinned and kept jobs, and jobs in Interview or Offer, MUST NOT be moved. A job edited or moved since the sweep read it SHALL be left alone.

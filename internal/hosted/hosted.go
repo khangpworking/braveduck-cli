@@ -35,6 +35,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -106,8 +107,9 @@ type Server struct {
 	logins *loginUsers     // nil: no users file to check
 	access *accessVerifier // nil: the proxy names the user (UserHeader + Secret)
 
-	mu    sync.Mutex
-	users map[string]*tenant
+	mu      sync.Mutex
+	users   map[string]*tenant
+	leftOut []string // user folders not opened at start: past MaxUsers
 }
 
 type tenant struct {
@@ -160,19 +162,59 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 	if opts.UsersFile != "" {
 		s.logins = &loginUsers{path: opts.UsersFile}
 	}
+	var names []string
 	for _, e := range entries {
 		// A user's dir may be a link to a data dir kept elsewhere (the
 		// owner's own ~/.braveduck), so follow links.
-		if fi, err := os.Stat(filepath.Join(opts.Dir, e.Name())); err != nil || !fi.IsDir() || !validUser.MatchString(e.Name()) {
-			continue
+		if fi, err := os.Stat(filepath.Join(opts.Dir, e.Name())); err == nil && fi.IsDir() && validUser.MatchString(e.Name()) {
+			names = append(names, e.Name())
 		}
-		if _, err := s.user(e.Name()); err != nil {
+	}
+	names = startOrder(opts.Dir, names, strings.ToLower(strings.TrimSpace(opts.Owner)))
+	if len(names) > opts.MaxUsers {
+		names, s.leftOut = names[:opts.MaxUsers], slices.Sorted(slices.Values(names[opts.MaxUsers:]))
+		log.Printf("hosted: %d user folder(s) not opened, past --max-users %d: %s (raise --max-users to open them)",
+			len(s.leftOut), opts.MaxUsers, strings.Join(s.leftOut, ", "))
+	}
+	for _, name := range names {
+		if _, err := s.user(name); err != nil {
 			s.Close()
-			return nil, fmt.Errorf("hosted: open %s: %w", e.Name(), err)
+			return nil, fmt.Errorf("hosted: open %s: %w", name, err)
 		}
 	}
 	return s, nil
 }
+
+// startOrder is the order user folders are opened in at start, so the ones
+// kept when there are more than MaxUsers are the owner's, then the most
+// recently used boards (their database written last), then by name.
+func startOrder(dir string, names []string, owner string) []string {
+	used := map[string]time.Time{}
+	for _, n := range names {
+		if fi, err := os.Stat(filepath.Join(dir, n, "braveduck.db")); err == nil {
+			used[n] = fi.ModTime()
+		}
+	}
+	out := slices.Clone(names)
+	slices.SortStableFunc(out, func(a, b string) int {
+		switch {
+		case (a == owner) != (b == owner):
+			if a == owner {
+				return -1
+			}
+			return 1
+		case !used[a].Equal(used[b]):
+			return used[b].Compare(used[a])
+		}
+		return strings.Compare(a, b)
+	})
+	return out
+}
+
+// LeftOut lists the user folders not opened at start because there were
+// more than MaxUsers, sorted. Those users get "no room" until the limit is
+// raised.
+func (s *Server) LeftOut() []string { return slices.Clone(s.leftOut) }
 
 // Users lists the users with an open board, sorted.
 func (s *Server) Users() []string {

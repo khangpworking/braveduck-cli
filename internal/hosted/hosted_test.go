@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -176,7 +177,7 @@ func TestOptionsAreChecked(t *testing.T) {
 func TestStartupFailureStopsOpenedBoards(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("TYPESAFE_API_KEY", "")
-	for _, cause := range []string{"user cap", "unreadable database"} {
+	for _, cause := range []string{"unreadable database"} {
 		t.Run(cause, func(t *testing.T) {
 			dir := t.TempDir()
 			for _, user := range []string{"alice", "bob"} {
@@ -184,12 +185,9 @@ func TestStartupFailureStopsOpenedBoards(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			maxUsers := 1
-			if cause == "unreadable database" {
-				maxUsers = 2
-				if err := os.Mkdir(filepath.Join(dir, "bob", "braveduck.db"), 0o700); err != nil {
-					t.Fatal(err)
-				}
+			maxUsers := 2
+			if err := os.Mkdir(filepath.Join(dir, "bob", "braveduck.db"), 0o700); err != nil {
+				t.Fatal(err)
 			}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -277,5 +275,44 @@ func TestLinkedUserDirOpensAtStart(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(own, "braveduck.db")); err != nil {
 		t.Fatalf("the linked data dir wasn't used: %v", err)
+	}
+}
+
+// More user folders than --max-users: the server still starts, opens users up
+// to the limit (the owner first, then the most recently used boards), and
+// says who was left out (owner decision 2026-12-02, Q20; R-HST01, R-HST04).
+func TestStartWithMoreUsersThanTheLimit(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("TYPESAFE_API_KEY", "")
+	dir := t.TempDir()
+	for _, user := range []string{"alice", "bob", "carol", "dave"} {
+		if err := os.Mkdir(filepath.Join(dir, user), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// dave used his board last; carol owns the computer.
+	if err := os.WriteFile(filepath.Join(dir, "dave", "braveduck.db"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var logged strings.Builder
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	s, err := New(context.Background(), Options{Dir: dir, UserHeader: "Remote-User", Secret: secret, MaxUsers: 2, Owner: "Carol", Tick: time.Hour})
+	if err != nil {
+		t.Fatalf("start with 4 user folders and a limit of 2 = %v", err)
+	}
+	t.Cleanup(s.Close)
+	if got := s.Users(); !slices.Equal(got, []string{"carol", "dave"}) {
+		t.Fatalf("open = %v, want the owner and the latest user", got)
+	}
+	if got := s.LeftOut(); !slices.Equal(got, []string{"alice", "bob"}) {
+		t.Fatalf("left out = %v", got)
+	}
+	if !strings.Contains(logged.String(), "alice, bob") || !strings.Contains(logged.String(), "--max-users") {
+		t.Fatalf("log doesn't name who was left out: %q", logged.String())
+	}
+	// A left-out user is turned away like any user past the limit.
+	if code, _ := do(t, s, "alice", secret, "GET", "/api/jobs", "", ""); code != http.StatusServiceUnavailable {
+		t.Fatalf("left-out user got %d, want 503", code)
 	}
 }

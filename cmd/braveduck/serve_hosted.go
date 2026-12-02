@@ -110,6 +110,9 @@ func cmdServeHosted(ctx context.Context, args []string) error {
 		login = "logins by Cloudflare Access"
 	}
 	fmt.Printf("braveduck shared server on %s for %d user(s) in %s (%s)\n", ln.Addr(), len(h.Users()), *users, login)
+	if out := h.LeftOut(); len(out) > 0 {
+		fmt.Printf("Not opened, past --max-users %d: %s. They get \"no room\" until --max-users is raised.\n", *maxUsers, strings.Join(out, ", "))
+	}
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

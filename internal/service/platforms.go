@@ -38,10 +38,11 @@ type platformState struct {
 	dir  string
 	deps platformDeps
 
-	once  sync.Once
-	reg   *platform.Registry
-	vault *vault.Vault
-	err   error
+	setupMu sync.Mutex
+	ready   bool // reg and vault loaded, or err is final
+	reg     *platform.Registry
+	vault   *vault.Vault
+	err     error
 
 	mu      sync.Mutex
 	loading map[string]bool // platform id → login window open in this process
@@ -58,23 +59,30 @@ func (s *Service) SetDataDir(dir string) {
 	}
 }
 
+// openVault opens the session vault of a single-user board; swapped in tests.
+var openVault = vault.Open
+
 // setup loads the registry and the vault on first use (opening the vault may
-// create the key, so it's deferred until sessions are actually touched).
+// create the key, so it's deferred until sessions are actually touched). A
+// keychain that didn't answer is asked again on the next use.
 func (s *Service) setup() (*platform.Registry, *vault.Vault, error) {
 	if s.plat == nil {
 		return nil, nil, errors.New("no data dir configured")
 	}
 	ps := s.plat
-	ps.once.Do(func() {
+	ps.setupMu.Lock()
+	defer ps.setupMu.Unlock()
+	if !ps.ready {
 		ps.reg, ps.err = platform.Load(filepath.Join(ps.dir, "platforms.json"))
 		if ps.err == nil {
 			if s.hosted != nil {
 				ps.vault, ps.err = vault.OpenFile(ps.dir)
 			} else {
-				ps.vault, ps.err = vault.Open(ps.dir)
+				ps.vault, ps.err = openVault(ps.dir)
 			}
 		}
-	})
+		ps.ready = !errors.Is(ps.err, vault.ErrKeychainNoAnswer)
+	}
 	return ps.reg, ps.vault, ps.err
 }
 

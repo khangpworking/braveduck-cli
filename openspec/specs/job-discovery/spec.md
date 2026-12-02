@@ -91,8 +91,14 @@ Posts handed over for a group SHALL become jobs only when the group is followed,
 - **THEN** it is skipped
 
 ### Requirement: R-CRW12 Group visibility notices
-When the scanner reports a followed group as private for the first time, the board SHALL say in the activity feed that only members can see its posts, so the user should paste the ones they want. A group name SHALL be cut to 200 characters and a note to 300.
+Every time the scanner reports a followed group as private when it was not private before (the first report, or after the group was public or unavailable), the board SHALL say in the activity feed that only members can see its posts, so the user should paste the ones they want. A repeated private report for a group already private SHALL NOT add another notice. A group name SHALL be cut to 200 characters and a note to 300.
+
+Owner decision, 2026-12-02 (Q10): "warn every time the group turns private" (not only the first time).
 
 #### Scenario: Group turns private
 - **WHEN** the scanner reports a followed group as private
 - **THEN** the activity feed tells the user to paste the posts they want from it
+
+#### Scenario: Private again
+- **WHEN** a group turned private, then public, then private again
+- **THEN** the activity feed has two notices for it

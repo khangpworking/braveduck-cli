@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { getJobs } from '@/lib/api'
 import { locale } from '@/lib/i18n'
 import { MAX_NOTIFIED, freshMatches, markSeen, notifyOn, seenIds } from '@/lib/notify'
-import { OPEN_EVENT, type WindowName } from '@/lib/settings'
+import { OPEN_EVENT, mayLeave, type WindowName } from '@/lib/settings'
 import { Deferred, WindowLoading } from '@/components/Deferred'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -18,7 +18,11 @@ export function Settings({ open, onOpenChange, onOpenJob }: {
   onOpenJob: (id: number) => void
 }) {
   const { t } = useTranslation()
-  const [win, setWin] = useState<WindowName | null>(null)
+  const [win, setWinNow] = useState<WindowName | null>(null)
+  // The window showing may hold unsaved edits: it's asked before it goes.
+  const setWin = useCallback((w: WindowName | null) => {
+    void mayLeave().then(ok => ok && setWinNow(w))
+  }, [])
   const jobs = useQuery({ queryKey: ['jobs'], queryFn: getJobs })
   useEffect(() => {
     if (!jobs.data || !notifyOn()) return
@@ -71,7 +75,7 @@ export function Settings({ open, onOpenChange, onOpenJob }: {
           </div>
         </SheetContent>
       </Sheet>
-    ) : <WindowLoading title={t('Settings')} onClose={() => setWin(null)} />}>
+    ) : <WindowLoading title={t('Settings')} onClose={() => setWinNow(null)} />}>
       <SettingsContent open={open} onOpenChange={onOpenChange} jobs={jobs.data ?? []} win={win} setWin={setWin} show={show} />
     </Deferred>
   )

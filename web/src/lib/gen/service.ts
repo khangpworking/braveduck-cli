@@ -187,19 +187,31 @@ export const DraftRejected = "rejected";
  */
 export type FBGroup = store.FBGroup;
 /**
- * Group visibility, as the scanner reports it.
+ * Group visibility, as the scanner reports it. A followed group starts in
+ * FBChecking (the column's default) and leaves it on the first report;
+ * SetGroupStatus is the one writer after that. The board's union type
+ * (store.FBGroup's tstype) is tied to FBVisibilities by a test.
  */
 export const FBChecking = "checking";
 /**
- * Group visibility, as the scanner reports it.
+ * Group visibility, as the scanner reports it. A followed group starts in
+ * FBChecking (the column's default) and leaves it on the first report;
+ * SetGroupStatus is the one writer after that. The board's union type
+ * (store.FBGroup's tstype) is tied to FBVisibilities by a test.
  */
 export const FBPublic = "public";
 /**
- * Group visibility, as the scanner reports it.
+ * Group visibility, as the scanner reports it. A followed group starts in
+ * FBChecking (the column's default) and leaves it on the first report;
+ * SetGroupStatus is the one writer after that. The board's union type
+ * (store.FBGroup's tstype) is tied to FBVisibilities by a test.
  */
 export const FBPrivate = "private";
 /**
- * Group visibility, as the scanner reports it.
+ * Group visibility, as the scanner reports it. A followed group starts in
+ * FBChecking (the column's default) and leaves it on the first report;
+ * SetGroupStatus is the one writer after that. The board's union type
+ * (store.FBGroup's tstype) is tied to FBVisibilities by a test.
  */
 export const FBUnavailable = "unavailable"; // gone, renamed, or the scanner couldn't read it
 /**
