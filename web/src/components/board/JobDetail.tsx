@@ -7,7 +7,7 @@ import { applySite, draftOf, getPlatforms, mailto } from '@/lib/jobApi'
 import { GRADES, STAGES, grade, isOpen, rateButton, km, pay, payUndisclosed, postingUrl, reasons, registerUrl, sourceName, stageName, steps, type Step } from '@/lib/jobs'
 import { locale } from '@/lib/i18n'
 import { N_ } from '@/lib/n'
-import { ApplyConfirm, ApplyFilling, ApplySent } from '@/lib/gen/jobs'
+import { ApplyConfirm, ApplyFilling, ApplySent, ApplySilenceDays, ClearGraceDays, FollowUpDays } from '@/lib/gen/jobs'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -32,7 +32,7 @@ export interface Move {
   (job: Job, to: Status, opts?: { next?: boolean }): void
 }
 
-const FOLLOW_UP_DAYS = 7
+const FOLLOW_UP_DAYS = FollowUpDays
 const DAY = 86_400_000
 
 /** Whole days since an RFC 3339 time, or null. */
@@ -51,7 +51,6 @@ function NextStep({ job, a }: { job: Job; a: JobActions }) {
   const keepHint = job.keep ? '' : ' ' + t('To stop that, choose Keep in the ⋯ menu.')
   if (job.status === 'applied' && c?.kind === 'applied') {
     const asked = daysSince(job.followup_sent_at)
-    const quiet = asked ?? c.days
     if (c.state !== 'silent' && !job.keep && !job.pinned) {
       // The sweep's countdown: no answer for weeks closes the application.
       return (
@@ -61,13 +60,13 @@ function NextStep({ job, a }: { job: Job; a: JobActions }) {
             {t('Moves to Closed in {n} days', { n: Math.max(0, c.closes_in ?? 0) })}
           </span>
           <span className="text-muted-foreground">
-            {t('Applications with no answer for {n} days move to Closed.', { n: 27 })}
+            {t('Applications with no answer for {n} days move to Closed.', { n: ApplySilenceDays + ClearGraceDays })}
             {keepHint}
           </span>
         </Card>
       )
     }
-    if (quiet >= FOLLOW_UP_DAYS) {
+    if (job.followup_due) {
       const sent = new Date(c.date).toLocaleDateString(locale(), { day: 'numeric', month: 'numeric' })
       const msg = t('Hello, I applied for the {title} position on {date}. I would be glad to talk more about it.', { title: job.title, date: sent })
       return (
@@ -330,7 +329,9 @@ function MoveMenu({ job, onMove }: { job: Job; onMove: Move }) {
 /** The one main action for the job's stage. */
 function MainAction({ job, a, onMove }: { job: Job; a: JobActions; onMove: Move }) {
   const { t } = useTranslation()
-  const [asking, setAsking] = useState(false)
+  // Asking "did you send it?" after the user opened the posting or their
+  // mail app; a yes after the mail app also marks the draft sent (R-DOC05).
+  const [asking, setAsking] = useState<false | 'posting' | 'mail'>(false)
   useEffect(() => setAsking(false), [job.id])
   const platforms = useQuery({ queryKey: ['platforms'], queryFn: getPlatforms })
   const setup = useQuery({ queryKey: ['setup'], queryFn: getSetup })
@@ -367,7 +368,14 @@ function MainAction({ job, a, onMove }: { job: Job; a: JobActions; onMove: Move 
         <div className="space-y-2 text-center">
           <p className="text-lg font-semibold">{t('Did you send your CV?')}</p>
           <div className="flex gap-2">
-            <Button size="xl" className="flex-1" onClick={() => onMove(job, 'applied', { next: true })}>
+            <Button
+              size="xl"
+              className="flex-1"
+              onClick={() => {
+                onMove(job, 'applied', { next: true })
+                if (asking === 'mail') a.draft.sent.mutate()
+              }}
+            >
               {t('Yes, I applied')}
             </Button>
             {url && (
@@ -392,7 +400,7 @@ function MainAction({ job, a, onMove }: { job: Job; a: JobActions; onMove: Move 
     if (d && job.draft_status !== 'sent' && job.apply_method !== 'platform') {
       return (
         <Button asChild size="xl" className="w-full">
-          <a href={mailto(d)} onClick={() => setAsking(true)}>
+          <a href={mailto(d)} onClick={() => setAsking('mail')}>
             <Mail />
             {t('Send from my mail app')}
           </a>
@@ -401,7 +409,7 @@ function MainAction({ job, a, onMove }: { job: Job; a: JobActions; onMove: Move 
     }
     return (
       <Button asChild size="xl" className="w-full">
-        <a href={url} target="_blank" rel="noopener noreferrer" onClick={() => setAsking(true)}>
+        <a href={url} target="_blank" rel="noopener noreferrer" onClick={() => setAsking('posting')}>
           {t('Open the posting to apply')}
           <ArrowUpRight />
         </a>

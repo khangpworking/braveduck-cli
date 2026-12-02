@@ -13,6 +13,7 @@ import (
 	"github.com/khangpworking/braveduck-cli/internal/core/jobs"
 	"github.com/khangpworking/braveduck-cli/internal/core/keyword"
 	"github.com/khangpworking/braveduck-cli/internal/core/scrape"
+	"github.com/khangpworking/braveduck-cli/internal/store"
 )
 
 // Crawling: braveduck's own crawlers (VietnamWorks…) fetch new jobs for the
@@ -265,6 +266,30 @@ type SourceSchedule struct {
 }
 
 // isTaskSource reports whether source is a background task, not a job site.
+// noSearchTerms reports whether the crawlers have nothing to search for yet
+// (Get started asks for search terms).
+func (s *Service) noSearchTerms(ctx context.Context) bool {
+	sets, err := s.st.AllKeywords(ctx)
+	return err == nil && len(sets["search_queries"]) == 0
+}
+
+// skipReason says why the scheduler leaves a built-in source alone now, or ""
+// when it would run it when due. It changes nothing. Silence for these
+// reasons is expected, so it isn't reported as failing (R-CRW05).
+func (s *Service) skipReason(ctx context.Context, source string, noTerms bool) string {
+	switch {
+	case noTerms && !isTaskSource(source):
+		return "no search terms"
+	case !s.SourceOn(ctx, source):
+		return "turned off on this board"
+	case source == TopCVSyncSource && !s.platformConnected(ctx, "topcv"):
+		return "no TopCV login to sync"
+	case source == JevRateSource && !s.jevRateWanted(ctx):
+		return "no decision-model key, another rater picked, or opted out"
+	}
+	return ""
+}
+
 func isTaskSource(source string) bool {
 	return source == TopCVSyncSource || source == JevRateSource
 }
@@ -387,27 +412,16 @@ func (s *Service) runDue(ctx context.Context) {
 			}
 		}
 	}
-	// Crawlers have nothing to search for until the user adds search terms;
-	// Get started asks for them, so don't flag every crawl as failing.
-	noTerms := false
-	if sets, err := s.st.AllKeywords(ctx); err == nil {
-		noTerms = len(sets["search_queries"]) == 0
-	}
+	noTerms := s.noSearchTerms(ctx)
 	for _, sc := range scheds {
 		if !sc.Builtin || sc.EveryMinutes == 0 {
 			continue
 		}
-		if noTerms && sc.Source != TopCVSyncSource && sc.Source != JevRateSource {
+		if s.skipReason(ctx, sc.Source, noTerms) != "" {
 			continue
 		}
-		if !s.SourceOn(ctx, sc.Source) {
-			continue // turned off on this board: not a failure, just not wanted
-		}
-		if sc.Source == TopCVSyncSource && !s.platformConnected(ctx, "topcv") {
-			continue // nothing to sync without a login; don't flag it as failing
-		}
 		if sc.Source == JevRateSource && !s.autoEnableJev(ctx) {
-			continue // no Jev key, the user picked another rater, or opted out of Jev
+			continue // enabling Jev on an unchosen board failed
 		}
 		if t, ok := last[sc.Source]; ok && s.now().Sub(t) < time.Duration(sc.EveryMinutes)*time.Minute {
 			continue
@@ -427,7 +441,7 @@ func (s *Service) runDue(ctx context.Context) {
 // platformConnected reports whether id has a saved, not-expired session.
 func (s *Service) platformConnected(ctx context.Context, id string) bool {
 	ps, err := s.st.GetSession(ctx, id)
-	return err == nil && ps.Status != "expired"
+	return err == nil && ps.Status != store.SessionExpired
 }
 
 // IsBuiltinSource reports whether braveduck runs source itself.

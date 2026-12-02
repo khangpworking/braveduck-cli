@@ -268,9 +268,13 @@ func (s *Service) CheckPlatform(ctx context.Context, id string) (PlatformStatus,
 	case err != nil:
 		return PlatformStatus{}, err
 	default:
-		if res, perr := s.plat.deps.probe(ctx, p, sess, seed); perr == nil {
-			state, account = res.State, res.Account
+		res, perr := s.plat.deps.probe(ctx, p, sess, seed)
+		if perr != nil {
+			// The page couldn't be loaded at all: the check learned
+			// nothing, so the login keeps the status it had.
+			return PlatformStatus{}, fmt.Errorf("couldn't check your %s login: %w", p.Name, perr)
 		}
+		state, account = res.State, res.Account
 	}
 	if err := s.st.SetSessionStatus(ctx, p.ID, state, account, s.now()); err != nil {
 		return PlatformStatus{}, notConnected(err, p)
@@ -294,12 +298,16 @@ func (s *Service) PlatformSession(ctx context.Context, id string) (browser.Sessi
 		return browser.Session{}, "", notConnected(err, p)
 	}
 	plain, err := v.Open(p.ID, ps.Enc)
+	var sess browser.Session
+	if err == nil && json.Unmarshal(plain, &sess) != nil {
+		err = vault.ErrDecrypt
+	}
+	if errors.Is(err, vault.ErrDecrypt) {
+		// Key changed or blob tampered: the login is gone (R-SES04).
+		_ = s.st.SetSessionStatus(ctx, p.ID, store.SessionExpired, "", s.now())
+	}
 	if err != nil {
 		return browser.Session{}, "", err
-	}
-	var sess browser.Session
-	if err := json.Unmarshal(plain, &sess); err != nil {
-		return browser.Session{}, "", vault.ErrDecrypt
 	}
 	return sess, ps.FPSeed, nil
 }

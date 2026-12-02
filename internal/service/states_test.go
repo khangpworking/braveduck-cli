@@ -166,3 +166,82 @@ func TestApplyStatesDeclared(t *testing.T) {
 		t.Error("a recorded application can be wiped")
 	}
 }
+
+// A new application starts a new follow-up cycle: a follow-up recorded for an
+// earlier one doesn't carry over (Today counts from the applied date again).
+func TestReapplyClearsOldFollowUp(t *testing.T) {
+	s := newSvc(t)
+	ctx := context.Background()
+	j, _ := s.AddJob(ctx, NewJob{Title: "Analyst"})
+	s.SetStatus(ctx, j.ID, jobs.StageApplied)
+	if _, err := s.MarkFollowedUp(ctx, j.ID); err != nil {
+		t.Fatal(err)
+	}
+	s.SetStatus(ctx, j.ID, jobs.StageSaved)
+	got, _ := s.SetStatus(ctx, j.ID, jobs.StageApplied)
+	if got.FollowupSentAt != "" {
+		t.Fatalf("old follow-up carried into a new application: %q", got.FollowupSentAt)
+	}
+}
+
+// Moving a swept job out of Closed keeps it, unless the same edit says
+// keep off (R-PIP05 with an explicit choice).
+func TestUnsweepRespectsExplicitKeep(t *testing.T) {
+	s := newSvc(t)
+	ctx := context.Background()
+	j, _ := s.AddJob(ctx, NewJob{Title: "Old"})
+	notes := sweptNote + " the posting closed on 2026-01-01."
+	s.UpdateJob(ctx, j.ID, Patch{Status: strPtr(jobs.StageClosed), Notes: &notes})
+	off := false
+	got, err := s.UpdateJob(ctx, j.ID, Patch{Status: strPtr(jobs.StageSaved), Keep: &off})
+	if err != nil || got.Keep {
+		t.Fatalf("keep = %v, err %v: the explicit keep off was overridden", got.Keep, err)
+	}
+	got, _ = s.UpdateJob(ctx, j.ID, Patch{Status: strPtr(jobs.StageClosed)})
+	got, _ = s.UpdateJob(ctx, j.ID, Patch{Status: strPtr(jobs.StageWaiting)})
+	if !got.Keep {
+		t.Fatal("a swept job moved out of Closed wasn't kept")
+	}
+}
+
+// Every face reads "follow-up due" from the job itself, computed once.
+func TestJobsCarryFollowUpDue(t *testing.T) {
+	s := newSvc(t)
+	ctx := context.Background()
+	j, _ := s.AddJob(ctx, NewJob{Title: "Quiet"})
+	old := jobs.AppliedPrefix + s.now().AddDate(0, 0, -9).Format("2006-01-02")
+	s.UpdateJob(ctx, j.ID, Patch{Status: strPtr(jobs.StageApplied), ExpiresAt: &old})
+	if got, _ := s.GetJob(ctx, j.ID); !got.FollowUpDue {
+		t.Fatal("a job 9 days without an answer isn't due a follow-up")
+	}
+	s.MarkFollowedUp(ctx, j.ID)
+	if got, _ := s.GetJob(ctx, j.ID); got.FollowUpDue {
+		t.Fatal("still due right after a follow-up")
+	}
+}
+
+// The email draft's states: nothing to reject without a draft, and saying
+// "sent" twice records one sending.
+func TestDraftMoves(t *testing.T) {
+	s, id := docSvc(t)
+	ctx := context.Background()
+	if _, err := s.RejectDraft(ctx, id); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("reject with no draft = %v", err)
+	}
+	if j, _ := s.GetJob(ctx, id); j.DraftStatus != "" {
+		t.Fatalf("draft status with no draft = %q", j.DraftStatus)
+	}
+	s.SubmitDraft(ctx, id, Draft{To: "hr@duck.vn", Subject: "Application", Body: "Hello, I'd like to apply for this role."})
+	s.MarkDraftSent(ctx, id)
+	s.MarkDraftSent(ctx, id)
+	evs, _ := s.Activity(ctx, 50)
+	n := 0
+	for _, e := range evs {
+		if strings.HasPrefix(e.Message, "Application email sent") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("%d \"email sent\" lines for one email", n)
+	}
+}

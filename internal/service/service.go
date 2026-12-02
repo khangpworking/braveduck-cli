@@ -101,6 +101,7 @@ func (s *Service) ListJobs(ctx context.Context, f ListFilter) ([]jobs.Job, error
 func decorate(j *jobs.Job, now time.Time, maxKM float64) {
 	j.Dealbreakers = jobs.Dealbreakers(*j, now, maxKM)
 	j.Clock = jobs.ClockOf(*j, now)
+	j.FollowUpDue = jobs.FollowUpDue(*j, now)
 	if j.ApplyState == jobs.ApplyFilling && applyStale(*j, now) {
 		j.ApplyState, j.ApplyDetail = jobs.ApplyNone, ""
 	}
@@ -441,10 +442,17 @@ func (s *Service) RatingConfig(ctx context.Context) (rating.Config, error) {
 	return s.st.GetRatingConfig(ctx)
 }
 
-// SetRatingConfig validates strictly and saves.
+// SetRatingConfig validates strictly and saves. Picking Jev or Clef as the
+// default rater also switches the rating model to it (R-RAT09), so the badge
+// and the model that rates agree on every face.
 func (s *Service) SetRatingConfig(ctx context.Context, c rating.Config) (rating.Config, error) {
 	if err := c.Validate(); err != nil {
 		return rating.Config{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if d := c.DefaultModel; IsDecisionModel(d) && d != s.decisionModel(ctx) {
+		if err := s.useDecisionModel(ctx, d); err != nil {
+			return rating.Config{}, err
+		}
 	}
 	return s.st.SetRatingConfig(ctx, c)
 }
@@ -513,11 +521,17 @@ func (s *Service) SetKeywords(ctx context.Context, sets keyword.Sets) (keyword.S
 // CrawlStatus reports per-source crawl health and today's find count.
 func (s *Service) CrawlStatus(ctx context.Context) (store.CrawlStatusView, error) {
 	v, err := s.st.CrawlStatus(ctx, s.now(), s.builtinSources())
-	off, _ := s.sourcesOff(ctx)
+	builtin := s.builtinSources()
+	noTerms := s.noSearchTerms(ctx)
 	for i, src := range v.Sources {
 		v.Sources[i].Task = isTaskSource(src.Name)
-		if off[src.Name] {
-			v.Sources[i].Healthy = true // turned off: its silence is expected
+		switch _, ok := builtin[src.Name]; {
+		case !s.SourceOn(ctx, src.Name):
+			v.Sources[i].Healthy = true // turned off on the board: its silence is expected
+		case ok && src.LastError == "" && s.skipReason(ctx, src.Name, noTerms) != "":
+			// Skipped on purpose (R-CRW05): going quiet isn't a failure,
+			// but a failed last run still shows.
+			v.Sources[i].Healthy = true
 		}
 	}
 	return v, err
@@ -536,6 +550,9 @@ func (s *Service) ReportCrawl(ctx context.Context, source string, ok bool, reaso
 		return fmt.Errorf("%w: source %q: use lowercase letters, digits, - or _", ErrInvalid, source)
 	}
 	reason = strings.TrimSpace(reason)
+	if !ok && reason == "" {
+		reason = "failed (no reason given)" // a failure must read as one (R-CRW08)
+	}
 	if len(reason) > 300 {
 		reason = reason[:300]
 	}

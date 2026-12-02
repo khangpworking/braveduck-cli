@@ -53,7 +53,10 @@ export function splitEmail(text: string): Pick<Draft, 'subject' | 'body'> {
   return m ? { subject: m[1].trim(), body: text.slice(m[0].length).trim() } : { subject: '', body: text.trim() }
 }
 
-/** The connected job site whose login can apply to this job, if any. */
+/** A saved login that isn't expired can apply (R-APL02), as on the server. */
+const usable = (p: Platform) => p.status === 'connected' || p.status === 'unknown'
+
+/** The logged-in job site whose login can apply to this job, if any. */
 export function applySite(j: Job, platforms: Platform[]): Platform | undefined {
   let host = ''
   try {
@@ -62,7 +65,7 @@ export function applySite(j: Job, platforms: Platform[]): Platform | undefined {
     return undefined
   }
   return platforms.find(
-    p => p.status === 'connected' && p.domains.some(d => host === d || host.endsWith('.' + d)),
+    p => usable(p) && p.domains.some(d => host === d || host.endsWith('.' + d)),
   )
 }
 

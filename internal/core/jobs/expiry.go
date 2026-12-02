@@ -247,3 +247,35 @@ func ClockOf(j Job, now time.Time) *Clock {
 	}
 	return nil
 }
+
+// FollowUpDays is how long an application goes without an answer before a
+// follow-up is due: after the applied date, or after the last follow-up when
+// one was recorded (R-PIP07, R-PIP08).
+const FollowUpDays = 7
+
+// FollowUpQuietDays is how many calendar days (in now's time zone) an
+// Applied job has gone without an answer: since the last follow-up when one
+// was recorded (followedUp), else since its applied date. ok is false unless
+// j is Applied with an applied date.
+func FollowUpQuietDays(j Job, now time.Time) (days int, followedUp, ok bool) {
+	e := ParseExpiry(j.ExpiresAt)
+	if j.Status != StageApplied || e.Kind != KindApplied {
+		return 0, false, false
+	}
+	day := e.Date
+	if t, err := time.Parse(time.RFC3339, j.FollowupSentAt); err == nil {
+		day, followedUp = t.In(now.Location()).Format("2006-01-02"), true
+	}
+	t, err := time.ParseInLocation("2006-01-02", day, now.Location())
+	if err != nil {
+		return 0, false, false
+	}
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	return int(math.Round(today.Sub(t).Hours() / 24)), followedUp, true // DST days aren't 24 h
+}
+
+// FollowUpDue reports whether Applied job j is due a follow-up now.
+func FollowUpDue(j Job, now time.Time) bool {
+	d, _, ok := FollowUpQuietDays(j, now)
+	return ok && d >= FollowUpDays
+}

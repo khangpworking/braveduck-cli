@@ -26,6 +26,8 @@ test('assisted apply needs a connected site that owns the job link', () => {
   const j = job({ url: 'https://www.topcv.vn/viec-lam/x/1.html' })
   expect(applySite(j, [p('connected')])?.name).toBe('TopCV')
   expect(applySite(j, [p('expired')])).toBeUndefined()
+  // R-APL02: a saved login the check couldn't confirm is still usable, as on the server.
+  expect(applySite(j, [p('unknown')])?.name).toBe('TopCV')
   expect(applySite(job({ url: 'https://evil-topcv.vn/x' }), [p('connected')])).toBeUndefined()
   expect(applySite(job({ url: 'not a link' }), [p('connected')])).toBeUndefined()
 })

@@ -245,6 +245,19 @@ func (s *Service) JevAvailable(ctx context.Context) bool {
 	return s.decisionKeyAvailable(ctx)
 }
 
+// jevRateWanted reports whether the scheduled rating would run (autoEnableJev
+// without enabling anything).
+func (s *Service) jevRateWanted(ctx context.Context) bool {
+	if out, err := s.JevOptedOut(ctx); err != nil || out {
+		return false
+	}
+	if s.jevIsDefault(ctx) {
+		return s.decisionKeyAvailable(ctx)
+	}
+	chosen, err := s.st.RatingConfigChosen(ctx)
+	return err == nil && !chosen && s.decisionKeyAvailable(ctx)
+}
+
 // autoEnableJev makes Jev the rater on a board that has a Jev key and where the
 // owner has never picked a rater. A board the user configured is left alone,
 // and nothing runs once the user opted out of Jev. It reports whether Jev
@@ -254,7 +267,7 @@ func (s *Service) autoEnableJev(ctx context.Context) bool {
 		return false
 	}
 	if s.jevIsDefault(ctx) {
-		return true
+		return s.decisionKeyAvailable(ctx) // no key: nothing to do, not a failure (R-RAT07)
 	}
 	chosen, err := s.st.RatingConfigChosen(ctx)
 	if err != nil || chosen {

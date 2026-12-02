@@ -159,3 +159,33 @@ func TestAppConfirmAssistedApply(t *testing.T) {
 	clickText(page, "button", "Yes, I applied")
 	waitUntil(t, func() bool { return getJob(t, st, ids[0]).Status == "applied" }, "confirming didn't move the job to Applied")
 }
+
+// Every new job waits for a rater (score_status pending). That's a resting
+// state: Rate works and nothing says "Rating…" (R-RAT05/06/12).
+func TestAppRateWorksOnAWaitingJob(t *testing.T) {
+	_, url, _ := actionsBoard(t, []jobs.Job{{Title: "Accountant", Status: "saved", ScoreStatus: jobs.ScorePending}})
+	page := appPage(t, url, 1280)
+	page.MustElementR("div", "^Not rated yet$")
+	if page.MustHasR("div", "^Rating…$") {
+		t.Error("a job waiting for a rater says Rating…")
+	}
+	b := page.MustElementR("button", "Rate it now")
+	if b.MustProperty("disabled").Bool() {
+		t.Fatal("Rate is disabled on a job waiting for a rater")
+	}
+}
+
+// Sending the draft from the mail app and saying yes marks the draft sent
+// and starts the reply clock (R-DOC05, R-PIP03).
+func TestAppMailAppYesMarksDraftSent(t *testing.T) {
+	draft := `{"to":"hr@hoasen.vn","subject":"Applying for Accountant","body":"Dear Hoa Sen, I would like to apply for the accountant role."}`
+	st, url, ids := actionsBoard(t, []jobs.Job{{Title: "Accountant", Status: "saved", URL: "https://example.com/j/1",
+		DraftEmail: draft, DraftStatus: service.DraftReady}})
+	page := appPage(t, url, 1280)
+	page.MustElementR("a", "Send from my mail app").MustEval(`() => { this.addEventListener("click", e => e.preventDefault()); this.click() }`)
+	clickText(page, "button", "Yes, I applied")
+	waitUntil(t, func() bool { return getJob(t, st, ids[0]).DraftStatus == service.DraftSent }, "the draft wasn't marked sent")
+	if j := getJob(t, st, ids[0]); j.Status != "applied" || !strings.HasPrefix(j.ExpiresAt, jobs.AppliedPrefix) {
+		t.Fatalf("after yes: status %q, expires_at %q", j.Status, j.ExpiresAt)
+	}
+}
