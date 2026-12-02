@@ -65,3 +65,42 @@ func TestCrawlsOfOneSiteTakeTurns(t *testing.T) {
 		t.Fatalf("waiting crawl = %v, want its deadline", err)
 	}
 }
+
+// A crawl waiting for a site's turn gives up after siteTurnWait even when
+// its context never ends (the scheduler's doesn't), so a long crawl for one
+// user cannot hold up another user's sweep and backup. Giving up is not a
+// failed run: the source is tried again on the next tick.
+func TestSiteTurnWaitHasATimeLimit(t *testing.T) {
+	orig := siteTurnWait
+	siteTurnWait = 20 * time.Millisecond
+	t.Cleanup(func() { siteTurnWait = orig })
+
+	s := newSvc(t)
+	s.SetCrawlers(&slowSite{})
+	addTerms(t, s, "search_queries", "n8n")
+	release, err := takeSiteTurn(context.Background(), "careerlink")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.Crawl(context.Background(), "careerlink")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrSiteBusy) || !errors.Is(err, ErrCrawlRunning) {
+			t.Fatalf("waiting crawl = %v, want ErrSiteBusy (an ErrCrawlRunning)", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("a crawl waited for the site's turn with no time limit")
+	}
+	v, _ := s.CrawlStatus(context.Background())
+	for _, src := range v.Sources {
+		if src.Name == "careerlink" && src.LastError != "" {
+			t.Fatalf("a busy site was reported as a failed run: %+v", src)
+		}
+	}
+}

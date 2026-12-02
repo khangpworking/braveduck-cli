@@ -57,6 +57,7 @@ type Service struct {
 	distRunning atomic.Bool    // an UpdateDistances pass is running
 	coRunning   atomic.Bool    // an UpdateCompanies pass is running
 	jevMu       sync.Mutex     // makes checking and counting a Jev call one step
+	syncTurn    chan struct{}  // one TopCV sync at a time (takeSyncTurn)
 
 	// fetch extracts a JobPosting from a listing URL; swapped in tests so they
 	// never touch the network.
@@ -65,7 +66,7 @@ type Service struct {
 
 // New returns a Service over st.
 func New(st *store.Store) *Service {
-	return &Service{st: st, now: time.Now, fetch: scrape.FetchJobPosting}
+	return &Service{st: st, now: time.Now, fetch: scrape.FetchJobPosting, syncTurn: make(chan struct{}, 1)}
 }
 
 // --- jobs ---

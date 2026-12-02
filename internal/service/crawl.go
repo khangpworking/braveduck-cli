@@ -95,7 +95,7 @@ func (s *Service) Crawl(ctx context.Context, source string) (CrawlResult, error)
 	source = strings.ToLower(strings.TrimSpace(source))
 	cs := s.crawlers()
 	if source == TopCVSyncSource {
-		r, err := s.SyncTopCV(ctx)
+		r, err := s.syncTopCVIfIdle(ctx)
 		return CrawlResult{Source: source, Found: r.Found, Added: r.Added}, err
 	}
 	if source == JevRateSource {
@@ -155,16 +155,30 @@ const HostedMinEveryMinutes = 60
 // and the sites should see one polite crawler, not one per user.
 var siteTurns sync.Map // source → chan struct{} (capacity 1)
 
-// takeSiteTurn waits until no other crawl of source runs in this process;
-// the returned func ends the turn.
+// siteTurnWait bounds the wait for a site's turn. The scheduler's context
+// never ends, and it runs the sweep and the backup after the crawls, so an
+// unbounded wait behind other users' crawls could hold those up for hours.
+var siteTurnWait = 2 * time.Minute
+
+// ErrSiteBusy means another crawl of the same site (on a shared server,
+// maybe another user's) kept its turn longer than siteTurnWait. It is an
+// ErrCrawlRunning: not a failed run, and the scheduler tries again next tick.
+var ErrSiteBusy = fmt.Errorf("%w: another crawl of this site is still running; try again in a few minutes", ErrCrawlRunning)
+
+// takeSiteTurn waits until no other crawl of source runs in this process,
+// at most siteTurnWait; the returned func ends the turn.
 func takeSiteTurn(ctx context.Context, source string) (func(), error) {
 	v, _ := siteTurns.LoadOrStore(source, make(chan struct{}, 1))
 	turn := v.(chan struct{})
+	wait := time.NewTimer(siteTurnWait)
+	defer wait.Stop()
 	select {
 	case turn <- struct{}{}:
 		return func() { <-turn }, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
+	case <-wait.C:
+		return nil, ErrSiteBusy
 	}
 }
 

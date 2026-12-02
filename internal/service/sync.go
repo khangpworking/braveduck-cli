@@ -70,6 +70,19 @@ var fetchApplications = func(ctx context.Context, s *Service) ([]topcv.Applicati
 	return topcv.Parse(res.Value.Str())
 }
 
+// takeSyncTurn waits until no other TopCV sync of this board runs (the
+// scheduler, the board's Sync button and the check after an assisted apply
+// can start one together; two at once would add a new application twice).
+// The returned func ends the turn.
+func (s *Service) takeSyncTurn(ctx context.Context) (func(), error) {
+	select {
+	case s.syncTurn <- struct{}{}:
+		return func() { <-s.syncTurn }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 func notConnectedExpired(name, id string) error {
 	return fmt.Errorf("%w: your %s login has expired — run: braveduck login %s", ErrNotFound, name, id)
 }
@@ -78,6 +91,27 @@ func notConnectedExpired(name, id string) error {
 // each application's TopCV status is recorded, jobs still in Saved/Waiting
 // move to Applied, and applications not on the board yet are added (Applied).
 func (s *Service) SyncTopCV(ctx context.Context) (SyncResult, error) {
+	release, err := s.takeSyncTurn(ctx)
+	if err != nil {
+		return SyncResult{Platform: "topcv"}, err
+	}
+	defer release()
+	return s.syncTopCV(ctx)
+}
+
+// syncTopCVIfIdle is the scheduled or panel-started sync: like any source
+// already running (R-CRW06), a second one is refused rather than queued.
+func (s *Service) syncTopCVIfIdle(ctx context.Context) (SyncResult, error) {
+	select {
+	case s.syncTurn <- struct{}{}:
+	default:
+		return SyncResult{Platform: "topcv"}, ErrCrawlRunning
+	}
+	defer func() { <-s.syncTurn }()
+	return s.syncTopCV(ctx)
+}
+
+func (s *Service) syncTopCV(ctx context.Context) (SyncResult, error) {
 	res := SyncResult{Platform: "topcv"}
 	apps, err := fetchApplications(ctx, s)
 	if err != nil {

@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/khangpworking/braveduck-cli/internal/core/topcv"
 )
@@ -117,5 +120,70 @@ func TestSyncTopCVDoesNotMatchAnotherTopCVJob(t *testing.T) {
 	}
 	if j, _ := s.GetJob(ctx, other.ID); j.Status != "saved" || j.TopcvStatus != "" {
 		t.Fatalf("the other TopCV job was updated: %q / %q", j.Status, j.TopcvStatus)
+	}
+}
+
+// Two TopCV syncs started together (the scheduler, the board's Sync button,
+// the check after an assisted apply) run one after the other, so a new
+// application is added to the board once, not twice.
+func TestSyncTopCVRunsOneAtATime(t *testing.T) {
+	s := newSvc(t)
+	ctx := context.Background()
+	orig := fetchApplications
+	t.Cleanup(func() { fetchApplications = orig })
+	var now, peak atomic.Int32
+	fetchApplications = func(context.Context, *Service) ([]topcv.Application, error) {
+		n := now.Add(1)
+		defer now.Add(-1)
+		for p := peak.Load(); n > p && !peak.CompareAndSwap(p, n); p = peak.Load() {
+		}
+		time.Sleep(30 * time.Millisecond)
+		return []topcv.Application{{JobID: "2176176", Title: "AI Content Operator", Company: "Vinh Cara",
+			URL: "https://www.topcv.vn/viec-lam/ai-content-operator/2176176.html", AppliedAt: "2026-06-12 22:46:00"}}, nil
+	}
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := s.SyncTopCV(ctx); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if p := peak.Load(); p != 1 {
+		t.Fatalf("%d TopCV syncs ran at once, want 1", p)
+	}
+	all, _ := s.ListJobs(ctx, ListFilter{})
+	if len(all) != 1 {
+		t.Fatalf("board has %d jobs after three syncs of one application, want 1", len(all))
+	}
+
+	// A sync waiting for its turn gives up when its context ends.
+	release, err := s.takeSyncTurn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	cctx, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	defer cancel()
+	if _, err := s.SyncTopCV(cctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("waiting sync = %v, want its deadline", err)
+	}
+}
+
+// The scheduled or panel-started sync is refused while another runs, like
+// any source (R-CRW06); it is not queued behind it.
+func TestScheduledSyncRefusedWhileOneRuns(t *testing.T) {
+	s := newSvc(t)
+	ctx := context.Background()
+	release, err := s.takeSyncTurn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if _, err := s.Crawl(ctx, TopCVSyncSource); !errors.Is(err, ErrCrawlRunning) {
+		t.Fatalf("second scheduled sync = %v, want ErrCrawlRunning", err)
 	}
 }
