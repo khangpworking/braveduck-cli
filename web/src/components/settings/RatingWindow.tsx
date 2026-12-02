@@ -90,12 +90,8 @@ function Raters({ saved, close }: { saved: RatingConfig; close: () => void }) {
   const save = useMutation({
     mutationFn: async () => {
       const d = choice === OTHER ? def.trim() : choice
-      // Jev or Clef rates on the board: switch the rating model to it first, so
-      // the badge and the model that rates agree.
-      if (isBuiltIn(d)) {
-        const clef = d !== 'jev-1.13.0'
-        await S.saveDecision(clef ? { provider: 'clef', clef_model: d } : { provider: 'jev' })
-      }
+      // Picking Jev or Clef also switches the rating model: the server does
+      // that with the save (R-RAT09), so the badge and the rater agree.
       const others = rivals.split(',').map(s => s.trim()).filter(s => s && s !== d)
       return S.saveRating({ default_model: d, ab_mode: ab, models: [d, ...new Set(others)] })
     },

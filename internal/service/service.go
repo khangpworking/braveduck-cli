@@ -442,10 +442,17 @@ func (s *Service) RatingConfig(ctx context.Context) (rating.Config, error) {
 	return s.st.GetRatingConfig(ctx)
 }
 
-// SetRatingConfig validates strictly and saves.
+// SetRatingConfig validates strictly and saves. Picking Jev or Clef as the
+// default rater also switches the rating model to it (R-RAT09), so the badge
+// and the model that rates agree on every face.
 func (s *Service) SetRatingConfig(ctx context.Context, c rating.Config) (rating.Config, error) {
 	if err := c.Validate(); err != nil {
 		return rating.Config{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if d := c.DefaultModel; IsDecisionModel(d) && d != s.decisionModel(ctx) {
+		if err := s.useDecisionModel(ctx, d); err != nil {
+			return rating.Config{}, err
+		}
 	}
 	return s.st.SetRatingConfig(ctx, c)
 }

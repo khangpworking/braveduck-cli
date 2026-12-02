@@ -241,6 +241,18 @@ func (s *Service) SetDecisionSettings(ctx context.Context, in DecisionUpdate) (D
 	return s.DecisionSettings(ctx)
 }
 
+// useDecisionModel makes model (a Jev or Clef id) the rating model, without
+// touching the rater config (the caller saves that).
+func (s *Service) useDecisionModel(ctx context.Context, model string) error {
+	if !jev.IsClefModel(model) {
+		return s.st.SetSetting(ctx, decisionProviderKey, ProviderJev)
+	}
+	if err := s.st.SetSetting(ctx, clefModelSetting, model); err != nil {
+		return err
+	}
+	return s.st.SetSetting(ctx, decisionProviderKey, ProviderClef)
+}
+
 // swapDecisionModel replaces the decision model among the saved raters with
 // model, keeping its role. A board with no saved rater config is left alone:
 // the scheduled run enables the new provider when its key is there.

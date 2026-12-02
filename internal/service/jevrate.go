@@ -254,7 +254,7 @@ func (s *Service) autoEnableJev(ctx context.Context) bool {
 		return false
 	}
 	if s.jevIsDefault(ctx) {
-		return true
+		return s.decisionKeyAvailable(ctx) // no key: nothing to do, not a failure (R-RAT07)
 	}
 	chosen, err := s.st.RatingConfigChosen(ctx)
 	if err != nil || chosen {
