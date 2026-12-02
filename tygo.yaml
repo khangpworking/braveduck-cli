@@ -22,7 +22,7 @@ type_mappings:
 packages:
   - path: "github.com/khangpworking/braveduck-cli/internal/core/jobs"
     output_path: "web/src/lib/gen/jobs.ts"
-    include_files: ["job.go", "expiry.go"]
+    include_files: ["job.go", "expiry.go", "states.go"]
     frontmatter: |
       /** A job's stage (lane). */
       export type Status = 'saved' | 'waiting' | 'applied' | 'interview' | 'offer' | 'closed'

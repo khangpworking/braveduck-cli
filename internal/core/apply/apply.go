@@ -1,6 +1,6 @@
 // Package apply ports the pure, offline-verifiable skeleton of the auto-apply
 // pipeline: how a job is classified (email vs platform), which platform an apply
-// URL routes to, the apply_state grammar, and the per-platform cooldown clock.
+// URL routes to, and the per-platform cooldown clock.
 //
 // These are faithful ports of applyMethod.ts (classifyApply) and the routing /
 // cooldown / state logic in scripts/apply-pending.ts. The parts that actually
@@ -94,32 +94,6 @@ func PlatformOf(url string) Platform {
 		return PlatformNone
 	}
 }
-
-// ---- Apply-state grammar --------------------------------------------------
-
-// ApplyState is the badge/queue state a platform job moves through:
-// queued -> filling -> applied|failed, with cooldown as the "wait it out" state.
-type ApplyState string
-
-const (
-	StateQueued   ApplyState = "queued"
-	StateFilling  ApplyState = "filling"
-	StateApplied  ApplyState = "applied"
-	StateFailed   ApplyState = "failed"
-	StateCooldown ApplyState = "cooldown"
-)
-
-var validStates = map[ApplyState]bool{
-	StateQueued:   true,
-	StateFilling:  true,
-	StateApplied:  true,
-	StateFailed:   true,
-	StateCooldown: true,
-}
-
-// ValidState reports whether s is one of the accepted apply_state values
-// (mirrors the `valid` guard in apply-pending.ts set).
-func ValidState(s ApplyState) bool { return validStates[s] }
 
 // ---- Cooldown clock (cooldownRemaining) -----------------------------------
 

@@ -89,7 +89,7 @@ export interface Job {
   company: string;
   url: string;
   location: string;
-  status: Status; // saved / waiting / applied / interview / offer / closed
+  status: Status; // one of Stages (states.go)
   pinned: boolean;
   keep: boolean;
   notes: string;
@@ -104,7 +104,7 @@ export interface Job {
    */
   score: number /* float64 */;
   score_letter: string;
-  score_status: string; // pending/scored/failed
+  score_status: string; // ScorePending or ScoreScored (states.go)
   score_reasoning: string;
   ratings?: { [key: string]: ModelRating};
   dealbreakers?: string[]; // computed by the service (Dealbreakers), not stored
@@ -113,7 +113,7 @@ export interface Job {
    * Apply pipeline.
    */
   apply_method: string; // email/platform
-  apply_state: string; // queued/filling/cooldown/failed/applied
+  apply_state: string; // ApplyNone/Filling/Confirm/Sent (states.go)
   apply_next_at: string;
   apply_detail: string;
   apply_updated_at: string;
@@ -180,3 +180,19 @@ export interface ModelRating {
   letter: string;
   reasoning: string;
 }
+
+//////////
+// source: states.go
+
+export const StageSaved = "saved";
+export const StageWaiting = "waiting";
+export const StageApplied = "applied";
+export const StageInterview = "interview";
+export const StageOffer = "offer";
+export const StageClosed = "closed";
+export const ScorePending = "pending";
+export const ScoreScored = "scored";
+export const ApplyNone = "";
+export const ApplyFilling = "filling";
+export const ApplyConfirm = "confirm";
+export const ApplySent = "sent";

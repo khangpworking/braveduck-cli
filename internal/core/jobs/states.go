@@ -1,0 +1,92 @@
+package jobs
+
+import "strings"
+
+// The job's state fields, declared once. The service writes only these
+// values; the board reads them from the generated web/src/lib/gen/jobs.ts.
+
+// Lanes (jobs.status), in board order.
+
+const (
+	StageSaved     = "saved"
+	StageWaiting   = "waiting"
+	StageApplied   = "applied"
+	StageInterview = "interview"
+	StageOffer     = "offer"
+	StageClosed    = "closed"
+)
+
+// Stages are the six lanes, in order.
+var Stages = []string{StageSaved, StageWaiting, StageApplied, StageInterview, StageOffer, StageClosed}
+
+// ValidStage reports whether s is one of the six lanes (exactly, lower case).
+func ValidStage(s string) bool {
+	for _, st := range Stages {
+		if s == st {
+			return true
+		}
+	}
+	return false
+}
+
+// NormalizeStage is s lower-cased and trimmed, as a move accepts it.
+func NormalizeStage(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
+
+// IsOpen reports whether a job in this lane is still before applying (Saved
+// or Waiting): the lanes with a deadline clock, Today's matches and
+// deadlines, and the ones a move to Applied starts the reply clock from.
+func IsOpen(status string) bool { return status == StageSaved || status == StageWaiting }
+
+// IsPastApplying reports whether a job in this lane was already applied to
+// (Applied, Interview or Offer).
+func IsPastApplying(status string) bool {
+	return status == StageApplied || status == StageInterview || status == StageOffer
+}
+
+// Rating badge (jobs.score_status). A new job waits for a rater ("pending")
+// until a verdict that owns the badge arrives ("scored"). "pending" is a
+// resting state, not "a rating is running": nothing is in flight on the
+// server while a job is pending.
+
+const (
+	ScorePending = "pending"
+	ScoreScored  = "scored"
+)
+
+// Assisted apply (jobs.apply_state).
+//
+//	""        nothing going on
+//	filling   the apply window is open (at most 20 minutes)
+//	confirm   the window closed on a site braveduck can't check: waiting for
+//	          the user's "did you submit it?" answer
+//	sent      the application went out (TopCV listed it, the user confirmed,
+//	          the email draft was sent, or the TopCV sync found it)
+
+const (
+	ApplyNone    = ""
+	ApplyFilling = "filling"
+	ApplyConfirm = "confirm"
+	ApplySent    = "sent"
+)
+
+// ApplyStates are the apply_state values, ApplyNone first.
+var ApplyStates = []string{ApplyNone, ApplyFilling, ApplyConfirm, ApplySent}
+
+// applyMoves lists the allowed apply_state changes. Any state may move to
+// sent (an application was recorded); nothing wipes sent.
+var applyMoves = map[string][]string{
+	ApplyNone:    {ApplyFilling, ApplySent},
+	ApplyFilling: {ApplyNone, ApplyConfirm, ApplySent},
+	ApplyConfirm: {ApplyNone, ApplySent},
+	ApplySent:    {ApplySent, ApplyFilling}, // a job moved back out of Applied can be applied to again
+}
+
+// ApplyMoveOK reports whether apply_state may change from one value to another.
+func ApplyMoveOK(from, to string) bool {
+	for _, t := range applyMoves[from] {
+		if t == to {
+			return true
+		}
+	}
+	return false
+}

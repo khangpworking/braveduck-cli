@@ -9,7 +9,7 @@ import "time"
 
 const responseWindowDays = 14
 
-var interviewStages = map[string]bool{"interview": true, "offer": true}
+var interviewStages = map[string]bool{StageInterview: true, StageOffer: true}
 
 // appliedDate: best available "applied on" date — the apply-silence anchor when
 // one was stamped, else the same COALESCE proxy the anchor backfill used.
@@ -41,9 +41,9 @@ func SuccessRateOf(js []Job, now time.Time) SuccessRate {
 		case interviewStages[j.Status]:
 			r.Interviews++
 			r.Resolved++
-		case j.Status == "closed":
+		case j.Status == StageClosed:
 			r.Resolved++
-		case j.Status == "applied":
+		case j.Status == StageApplied:
 			d := appliedDate(j)
 			ageDays := 999
 			if t, ok := parseTime(d); ok {
