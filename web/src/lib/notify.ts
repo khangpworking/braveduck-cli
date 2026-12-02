@@ -39,8 +39,14 @@ export function seenIds(): Set<number> {
   }
 }
 
-export const markSeen = (jobs: Job[]) =>
-  store()?.setItem(NOTIFIED_KEY, JSON.stringify(greatMatches(jobs).map(j => j.id)))
+/** How many notified ids a browser remembers (the newest). */
+const MAX_SEEN = 5000
+
+/** The ids to remember as notified: the earlier ones plus today's matches. */
+export const seenAfter = (seen: Set<number>, jobs: Job[]) =>
+  [...new Set([...seen, ...greatMatches(jobs).map(j => j.id)])].slice(-MAX_SEEN)
+
+export const markSeen = (jobs: Job[]) => store()?.setItem(NOTIFIED_KEY, JSON.stringify(seenAfter(seenIds(), jobs)))
 
 export const setNotify = (on: boolean) => store()?.setItem(NOTIFY_KEY, on ? 'on' : 'off')
 
