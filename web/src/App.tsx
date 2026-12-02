@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { getJobs, getToday, jobChanged, patchJob, setOnUnauthorized, type Job, type Status } from '@/lib/api'
 import { STAGES, matches, sortJobs, stageName, todayEntries } from '@/lib/jobs'
 import { nextAfter, phoneScreen, selectedJob, undoMove } from '@/lib/board'
+import { PREF } from '@/lib/prefs'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
@@ -55,7 +56,7 @@ export default function App() {
   const [adding, setAdding] = useState(false)
   const [settings, setSettings] = useState(false)
   const [menuOpen, setMenuOpen] = useMenuOpen()
-  const layout = useDefaultLayout({ id: 'braveduck-board', storage: localStorage })
+  const layout = useDefaultLayout({ id: PREF.layout, storage: localStorage })
   const panels = useGroupRef()
   const [phoneJob, setPhoneJob] = useState(false)
   const [stale, setStale] = useState(false)
@@ -263,7 +264,7 @@ export default function App() {
           {/* The list and the job share the rest; drag the bar between them
               (remembered), double-click it to even them out again. */}
           <ResizablePanelGroup
-            id="braveduck-board"
+            id={PREF.layout}
             defaultLayout={layout.defaultLayout}
             onLayoutChanged={layout.onLayoutChanged}
             groupRef={panels}

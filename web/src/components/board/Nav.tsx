@@ -9,6 +9,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import type { Status } from '@/lib/api'
 import { STAGES } from '@/lib/jobs'
+import { MENU, PREF, readPref, writePref } from '@/lib/prefs'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
@@ -25,24 +26,10 @@ export const STAGE_ICONS: Record<View, LucideIcon> = {
   closed: Archive,
 }
 
-const KEY = 'braveduck.menu'
-
 /** Whether the menu is open, saved across visits; "[" opens and folds it. */
 export function useMenuOpen() {
-  const [open, setOpen] = useState(() => {
-    try {
-      return localStorage.getItem(KEY) !== 'folded'
-    } catch {
-      return true
-    }
-  })
-  useEffect(() => {
-    try {
-      localStorage.setItem(KEY, open ? 'open' : 'folded')
-    } catch {
-      // nothing to save to
-    }
-  }, [open])
+  const [open, setOpen] = useState(() => readPref(PREF.menu, MENU, 'open') !== 'folded')
+  useEffect(() => writePref(PREF.menu, open ? 'open' : 'folded'), [open])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement
