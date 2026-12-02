@@ -24,6 +24,34 @@ export type WindowName =
 
 export const OPEN_EVENT = 'braveduck:open'
 
+// Leaving a window: the window showing may hold unsaved edits (the
+// profile). It sets a guard; closing it or opening another window asks the
+// guard first.
+type LeaveGuard = () => Promise<boolean>
+let leaveGuard: LeaveGuard | null = null
+
+/** Sets the guard asked before the window showing closes; returns its
+ * removal (which leaves a newer window's guard alone). */
+export function guardLeaving(g: LeaveGuard): () => void {
+  leaveGuard = g
+  return () => {
+    if (leaveGuard === g) leaveGuard = null
+  }
+}
+
+/** Whether the window showing may close (its guard may ask the user). */
+export const mayLeave = (): Promise<boolean> => (leaveGuard ? leaveGuard() : Promise.resolve(true))
+
+/** The profile editor's copies: the form and the whole text. */
+export interface ProfileCopies<F> {
+  form: F
+  text: string
+}
+
+/** Whether the copy showing (mode) differs from the saved one. */
+export const profileDirty = <F>(saved: ProfileCopies<F>, now: ProfileCopies<F> & { mode: 'form' | 'text' }) =>
+  now.mode === 'form' ? JSON.stringify(now.form) !== JSON.stringify(saved.form) : now.text !== saved.text
+
 /** Opens a settings window, the same as picking it in Settings. */
 export const openWindow = (w: WindowName) => window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: w }))
 

@@ -86,6 +86,20 @@ export function review(s: Review, a: ReviewAction): Review {
   }
 }
 
+export type ReviewKey = 'open' | 'applied' | 'skip' | 'later'
+
+/** What a key press does in the review, or null. A key held down (repeat)
+ * does nothing, so holding X closes one job, not job after job. */
+export function reviewKey(e: Pick<KeyboardEvent, 'key' | 'repeat' | 'ctrlKey' | 'metaKey' | 'altKey'>, asking: boolean): ReviewKey | null {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return null
+  const k = e.key.toLowerCase()
+  if (k === 'enter' || k === 'o') return 'open'
+  if (k === 'a' || (asking && k === 'y')) return 'applied'
+  if (k === 'x') return 'skip'
+  if (k === 'arrowright' || k === 'l' || k === ' ') return 'later'
+  return null
+}
+
 /** Where the review is. */
 export function reviewStep(s: Review): ReviewStep {
   if (!s.queue[s.i]) return 'done'

@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import type { Job } from '@/lib/api'
 import { CVReady } from '@/lib/gen/jobs'
-import { NOTES_DELAY } from '@/lib/jobEdit'
+import { notesAutosave } from '@/lib/jobEdit'
 import { download, draftOf, getRatingConfig, mailto, type Draft } from '@/lib/jobApi'
 import { locale } from '@/lib/i18n'
 import { Button } from '@/components/ui/button'
@@ -51,13 +51,15 @@ export function Section({ title, hint, open, children }: {
 export function Notes({ job, a }: { job: Job; a: JobActions }) {
   const { t } = useTranslation()
   const [v, setV] = useState(job.notes)
-  const timer = useRef(0)
-  const typing = useRef(false)
-  // A refetch must not overwrite what's being typed.
+  const save = useRef(a.edit.mutateAsync)
+  save.current = a.edit.mutateAsync
+  const [auto] = useState(() => notesAutosave(notes => save.current({ notes })))
+  // A refetch must not overwrite what's being typed or saved.
   useEffect(() => {
-    if (!typing.current) setV(job.notes)
-  }, [job.notes])
-  useEffect(() => () => clearTimeout(timer.current), [])
+    if (!auto.busy()) setV(job.notes)
+  }, [job.notes, auto])
+  // Leaving the job (or the page) saves the last words at once.
+  useEffect(() => () => auto.flush(), [auto])
   return (
     <Section title={t('My notes')} hint={job.notes ? undefined : t('Saved as you type')} open={!!job.notes}>
       <Textarea
@@ -66,13 +68,8 @@ export function Notes({ job, a }: { job: Job; a: JobActions }) {
         placeholder={t('Who you talked to, what to ask, anything to remember')}
         className="min-h-24"
         onChange={e => {
-          const next = e.target.value
-          setV(next)
-          typing.current = true
-          clearTimeout(timer.current)
-          timer.current = window.setTimeout(() => {
-            a.edit.mutate({ notes: next }, { onSettled: () => (typing.current = false) })
-          }, NOTES_DELAY)
+          setV(e.target.value)
+          auto.typed(e.target.value)
         }}
       />
     </Section>

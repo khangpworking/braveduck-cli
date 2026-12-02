@@ -8,7 +8,8 @@ import { formatAmount, parseAmount, withAmount, withDefaults } from './money'
 import { freshMatches, greatMatches, seenAfter } from './notify'
 import { ago, checkSummary, everyLabel, intervalOptions, sourceState, type SourceSchedule } from './schedule'
 import { addTags, mentionCount, unpicked } from './tags'
-import { fileName, stepsLeft } from './windows'
+import { fileName, guardLeaving, mayLeave, profileDirty, stepsLeft } from './windows'
+import type { ProfileForm } from './settings'
 
 describe('tags', () => {
   test('a typed line splits on commas, semicolons and new lines, trimmed', () => {
@@ -180,4 +181,34 @@ test('the open-window event name has one copy', async () => {
     })
   const copies = walk(join(import.meta.dirname, '..')).filter(f => readFileSync(f, 'utf8').includes("'braveduck:open'"))
   expect(copies.map(f => f.split('/src/')[1])).toEqual(['lib/windows.ts'])
+})
+
+// Owner decision 2026-12-02 (Q21c): the profile asks before dropping edits.
+describe('leaving a window with unsaved edits', () => {
+  test('a window may leave unless its guard says no', async () => {
+    expect(await mayLeave()).toBe(true)
+    let asked = 0
+    const stop = guardLeaving(async () => (asked++, false))
+    expect(await mayLeave()).toBe(false)
+    expect(asked).toBe(1)
+    stop()
+    expect(await mayLeave()).toBe(true)
+  })
+
+  test("a guard removed by a newer window's guard stays removed", async () => {
+    const stopA = guardLeaving(async () => false)
+    const stopB = guardLeaving(async () => true)
+    stopA() // the old window unmounting after the new one mounted
+    expect(await mayLeave()).toBe(true)
+    stopB()
+  })
+
+  test('the profile is unsaved when the showing copy differs from the saved one', () => {
+    const form = { roles: ['Kế toán'], about_me: 'x' } as unknown as ProfileForm
+    const saved = { form, text: '# Me' }
+    expect(profileDirty(saved, { mode: 'form', form: { ...form }, text: '# Me' })).toBe(false)
+    expect(profileDirty(saved, { mode: 'form', form: { ...form, roles: ['Kế toán', 'BA'] }, text: '# Me' })).toBe(true)
+    expect(profileDirty(saved, { mode: 'text', form, text: '# Me\nmore' })).toBe(true)
+    expect(profileDirty(saved, { mode: 'text', form: { ...form, about_me: 'y' }, text: '# Me' })).toBe(false)
+  })
 })

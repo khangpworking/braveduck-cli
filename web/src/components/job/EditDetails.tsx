@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Job } from '@/lib/api'
-import { canSaveDetails, detailsOf, noDetails, type Details } from '@/lib/jobEdit'
+import { canSaveDetails, fillDetails, noDetails, type Details } from '@/lib/jobEdit'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -10,8 +10,11 @@ import type { JobActions } from './useJobActions'
 export function EditDetails({ job, a, open, onOpenChange }: { job: Job; a: JobActions; open: boolean; onOpenChange: (o: boolean) => void }) {
   const { t } = useTranslation()
   const [v, setV] = useState<Details>(noDetails)
+  // Filled as it opens; a board refresh while it's open keeps what's typed.
+  const wasOpen = useRef(false)
   useEffect(() => {
-    if (open) setV(detailsOf(job))
+    setV(cur => fillDetails(wasOpen.current, open, job, cur))
+    wasOpen.current = open
   }, [open, job])
   const field = (k: keyof Details, label: string) => (
     <label className="grid gap-1 text-sm font-medium">
