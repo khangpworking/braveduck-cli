@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -97,6 +98,9 @@ func binaryRelPath(version string) string {
 //	staged                    cloak-stage-*/: being extracted
 //	ready                     chromium-{version}/<binary> exists
 //
+// download.lock (lockDownload) is held for the whole download, so two
+// first launches never write the same .part or staging dir at once.
+//
 // cachedBinary is the one reader of "ready"; download is the one writer.
 // A staging dir left by a crash is removed once it is staleStageAfter old.
 const (
@@ -144,6 +148,18 @@ func EnsureBinary(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if c.ready {
+		return c.bin, nil
+	}
+	// One download at a time: a second first launch waits, then finds the
+	// build the first one made.
+	unlock, err := lockDownload(ctx, c.root)
+	if err != nil {
+		return "", fmt.Errorf("cloakbrowser: waiting for another download: %w", err)
+	}
+	defer unlock()
+	if c, err = cachedBinary(); err != nil {
+		return "", err
+	} else if c.ready {
 		return c.bin, nil
 	}
 	if err := download(ctx, c.root, c.tag, c.version); err != nil {
@@ -530,4 +546,64 @@ func safeJoin(base, name string) (string, error) {
 		return "", fmt.Errorf("cloakbrowser: unsafe path in archive: %q", name)
 	}
 	return target, nil
+}
+
+// downloadLockName is the lock file in the cache root that lets one launch
+// (in this process or another: the board and the CLI) download at a time.
+// Its holder touches it every lockBeat; one untouched for lockStaleAfter was
+// left by a crash and is taken over.
+const downloadLockName = "download.lock"
+
+var (
+	lockBeat       = 30 * time.Second
+	lockStaleAfter = 3 * time.Minute
+	lockPoll       = 200 * time.Millisecond
+)
+
+// lockDownload waits until no other launch holds the download lock under
+// root, or ctx ends; the returned func releases it.
+func lockDownload(ctx context.Context, root string) (func(), error) {
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return nil, err
+	}
+	path := filepath.Join(root, downloadLockName)
+	for {
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			fmt.Fprintf(f, "%d\n", os.Getpid())
+			f.Close()
+			stop := make(chan struct{})
+			go func() {
+				t := time.NewTicker(lockBeat)
+				defer t.Stop()
+				for {
+					select {
+					case <-stop:
+						return
+					case now := <-t.C:
+						_ = os.Chtimes(path, now, now)
+					}
+				}
+			}()
+			var once sync.Once
+			return func() { once.Do(func() { close(stop); _ = os.Remove(path) }) }, nil
+		}
+		if !os.IsExist(err) {
+			return nil, err
+		}
+		if fi, err := os.Stat(path); err == nil && time.Since(fi.ModTime()) > lockStaleAfter {
+			// Left by a crash. Rename first, so of two waiters only one
+			// removes it (the other's rename finds nothing).
+			gone := fmt.Sprintf("%s.stale-%d", path, os.Getpid())
+			if os.Rename(path, gone) == nil {
+				_ = os.Remove(gone)
+			}
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(lockPoll):
+		}
+	}
 }

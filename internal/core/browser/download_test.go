@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -145,5 +146,82 @@ func TestCachedBuildIsReady(t *testing.T) {
 	}
 	if p, err := EnsureBinary(context.Background()); err != nil || p != c.bin {
 		t.Fatalf("EnsureBinary = %q, %v", p, err)
+	}
+}
+
+// Two first launches (two jobs added at once, or the board and the CLI)
+// share one download: the second waits for the first's lock and then finds
+// the build ready, instead of writing the same .part file at the same time.
+func TestFirstLaunchesShareOneDownload(t *testing.T) {
+	t.Setenv("CLOAKBROWSER_BINARY_PATH", "")
+	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1") // never reach the real mirrors
+	root := t.TempDir()
+	t.Setenv("CLOAKBROWSER_CACHE_DIR", root)
+	c, err := cachedBinary()
+	if err != nil {
+		t.Skip("no pinned build for this platform:", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	unlock, err := lockDownload(ctx, root) // the first launch, downloading
+	if err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		p   string
+		err error
+	}
+	second := make(chan result, 1)
+	go func() {
+		p, err := EnsureBinary(ctx)
+		second <- result{p, err}
+	}()
+	select {
+	case r := <-second:
+		t.Fatalf("second launch did not wait for the first's download: %q, %v", r.p, r.err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := os.MkdirAll(filepath.Dir(c.bin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(c.bin, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	unlock()
+	if r := <-second; r.err != nil || r.p != c.bin {
+		t.Fatalf("second launch = %q, %v; want the first's build", r.p, r.err)
+	}
+}
+
+// A lock left by a launch that crashed (no heartbeat for lockStaleAfter) is
+// taken over; a waiter gives up when its context ends.
+func TestDownloadLockTakesOverAStaleOne(t *testing.T) {
+	root := t.TempDir()
+	unlock, err := lockDownload(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if _, err := lockDownload(ctx, root); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("second lock while held = %v, want its deadline", err)
+	}
+	unlock()
+
+	path := filepath.Join(root, downloadLockName)
+	if err := os.WriteFile(path, []byte("12345"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-2 * lockStaleAfter)
+	os.Chtimes(path, old, old)
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel2()
+	unlock2, err := lockDownload(ctx2, root)
+	if err != nil {
+		t.Fatalf("stale lock not taken over: %v", err)
+	}
+	unlock2()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("unlock left the lock file")
 	}
 }
