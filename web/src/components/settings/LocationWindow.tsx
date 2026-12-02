@@ -1,14 +1,14 @@
 // Your location: where you live, to show how far each job is. Three ways to
 // pick it (this browser's location, a search, a click on the map) and the
 // farthest you'll travel.
-import { Component, Suspense, lazy, useState } from 'react'
+import { Component, Suspense, lazy, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { LocateFixed, MapPin, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { Q, S, type Location, type Place } from '@/lib/settings'
+import { Q, S, editorBody, type Location, type Place } from '@/lib/settings'
 import { locale } from '@/lib/i18n'
-import { maxKmField, maxKmToSend, pinPlace, savedPin, type Pin } from '@/lib/location'
+import { fixMayLand, maxKmField, maxKmToSend, pinPlace, savedPin, type Pin } from '@/lib/location'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -44,9 +44,10 @@ export function LocationWindow(p: WinProps) {
 function LocationBody({ close }: { close: () => void }) {
   const err = useErr()
   const q = useFresh(Q.location, S.location)
-  if (q.isError) return <Body><Problem>{err(q.error)}</Problem></Body>
-  if (!q.ready) return <Body><Loading /></Body>
-  return <LocationForm saved={q.data} close={close} />
+  const show = editorBody({ loaded: q.ready, failed: q.isError })
+  if (show === 'editor' && q.ready) return <LocationForm saved={q.data} close={close} />
+  if (show === 'problem') return <Body><Problem>{err(q.error)}</Problem></Body>
+  return <Body><Loading /></Body>
 }
 
 const coord = (n: number) => n.toLocaleString(locale(), { minimumFractionDigits: 5, maximumFractionDigits: 5 })
@@ -56,6 +57,8 @@ function LocationForm({ saved, close }: { saved: Location; close: () => void }) 
   const err = useErr()
   const qc = useQueryClient()
   const [pin, setPin] = useState<Pin>(() => savedPin(saved))
+  const pinNow = useRef(pin)
+  pinNow.current = pin
   const picked = pinPlace(pin)
   const [maxKm, setMaxKm] = useState(maxKmField(saved))
   const [query, setQuery] = useState('')
@@ -94,8 +97,12 @@ function LocationForm({ saved, close }: { saved: Location; close: () => void }) 
       toast.error(t("This browser can't share its location — search or click the map instead."))
       return
     }
+    // A fix can take 15 s: if the user picked a place meanwhile, keep it.
+    const asked = pinNow.current
     navigator.geolocation.getCurrentPosition(
-      pos => pick({ lat: pos.coords.latitude, lng: pos.coords.longitude, label: t('My current location') }),
+      pos => {
+        if (fixMayLand(pinNow.current, asked)) pick({ lat: pos.coords.latitude, lng: pos.coords.longitude, label: t('My current location') })
+      },
       e =>
         toast.error(
           e.code === 1 ? t('Location permission denied — search or click the map instead.') : t("Couldn't get your location: {error}", { error: t(e.message) }),
@@ -109,7 +116,12 @@ function LocationForm({ saved, close }: { saved: Location; close: () => void }) 
       toast.error(t('Pick a place first: your current location, a search result, or a click on the map.'))
       return
     }
-    save.mutate({ ...picked, max_km: maxKmToSend(maxKm) })
+    const maxKmSent = maxKmToSend(maxKm)
+    if (maxKmSent === null) {
+      toast.error(t('Enter a maximum commute from 1 to 500 km.'))
+      return
+    }
+    save.mutate({ ...picked, max_km: maxKmSent })
   }
 
   const pinText = !picked
