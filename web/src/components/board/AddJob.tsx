@@ -1,10 +1,10 @@
-import { useEffect, useReducer, useState } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { ApiError, addContent } from '@/lib/api'
 import { stageName } from '@/lib/jobs'
-import { addProblem, detect, noProblem } from '@/lib/addJob'
+import { addLands, addProblem, detect, noProblem } from '@/lib/addJob'
 import { serverError } from '@/lib/serverText'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -20,23 +20,36 @@ export function AddJob({ open, onOpenChange, onAdded }: {
   const qc = useQueryClient()
   const [v, setV] = useState('')
   const [{ dups, err }, problem] = useReducer(addProblem, noProblem)
+  // Each opening has a number; showing is the one on screen (null: closed).
+  const openings = useRef(0)
+  const showing = useRef<number | null>(null)
   useEffect(() => {
     if (open) {
+      showing.current = ++openings.current
       setV('')
       problem({ type: 'clear' })
+    } else {
+      showing.current = null
     }
   }, [open])
   const add = useMutation({
-    mutationFn: addContent,
-    onSuccess: res => {
+    mutationFn: ({ text }: { text: string; opening: number }) => addContent(text),
+    onSuccess: (res, { opening }) => {
       void qc.invalidateQueries()
-      onOpenChange(false)
+      // Closed while reading (or opened again since): announce it, but
+      // leave the dialog and the selection where the user is now.
+      const lands = addLands(opening, showing.current)
+      if (lands) onOpenChange(false)
       if ('group' in res) {
         toast(res.added ? t('Group added. braveduck looks for new jobs in it every day.') : t('You already follow this group.'))
         return
       }
-      toast(t('Added to Saved'))
-      onAdded(res.id)
+      if (lands) {
+        toast(t('Added to Saved'))
+        onAdded(res.id)
+      } else {
+        toast(t('Added to Saved'), { action: { label: t('Open'), onClick: () => onAdded(res.id) } })
+      }
     },
     onError: (e: Error) => {
       if (e instanceof ApiError && e.status === 409 && Array.isArray(e.body.duplicates)) {
@@ -91,7 +104,7 @@ export function AddJob({ open, onOpenChange, onAdded }: {
             {err}
           </p>
         )}
-        <Button className="h-12" disabled={!d?.ok || add.isPending} onClick={() => add.mutate(v.trim())}>
+        <Button className="h-12" disabled={!d?.ok || add.isPending} onClick={() => add.mutate({ text: v.trim(), opening: openings.current })}>
           {add.isPending ? t('Reading the posting…') : t('Add')}
         </Button>
       </DialogContent>
