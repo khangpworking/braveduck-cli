@@ -6,7 +6,7 @@
 ## Requirements
 
 ### Requirement: R-HST01 One board per user, data never shared
-Each user SHALL get a data dir of their own (`DIR/<user>/`: database, profile, CVs, backups, session key) and a complete single-user braveduck over it, with its own scheduler and its own per-run API token. A user's data dir SHALL be created the first time they log in, and every user who already has one SHALL be opened at start, so their scheduled work runs before they visit. One user MUST NOT be able to see or change another user's data.
+Each user SHALL get a data dir of their own (`DIR/<user>/`: database, profile, CVs, backups, session key) and a complete single-user braveduck over it, with its own scheduler and its own per-run API token. A user's data dir SHALL be created the first time they log in, and every user who already has one SHALL be opened at start, up to the `--max-users` limit (R-HST04), so their scheduled work runs before they visit. One user MUST NOT be able to see or change another user's data.
 
 #### Scenario: First visit
 - **WHEN** a new user logs in for the first time
@@ -27,11 +27,17 @@ With `--access-team` (an `https://` team address) and `--access-aud`, braveduck 
 - **THEN** they get 401 "not logged in"
 
 ### Requirement: R-HST04 User names and capacity
-A user name SHALL be lower-cased and MUST start with a letter or digit and contain at most 64 of letters, digits, `.`, `_`, `@` and `-`; any other name MUST get 403. The server SHALL hold at most `--max-users` boards (default 50), and a new user past that MUST get 503 saying the server has no room.
+A user name SHALL be lower-cased and MUST start with a letter or digit and contain at most 64 of letters, digits, `.`, `_`, `@` and `-`; any other name MUST get 403. The server SHALL hold at most `--max-users` boards (default 50), and a new user past that MUST get 503 saying the server has no room. When there are more user folders than the limit at start, the server SHALL still start: it SHALL open boards up to the limit (the owner's first, then the most recently used), and SHALL name every user left out in its log and in its start-up message; a left-out user gets the same 503 until the limit is raised.
+
+Owner decision, 2026-12-02 (Q20): "more user folders than the limit: start, open users up to the limit, clearly list who was left out."
 
 #### Scenario: Server full
 - **WHEN** a 51st new user logs in on a server with the default limit
 - **THEN** they get 503 and no board is created
+
+#### Scenario: More user folders than the limit
+- **WHEN** the server starts with 4 user folders and `--max-users 2`
+- **THEN** it starts with 2 boards open and its log and start-up message name the 2 users left out
 
 ### Requirement: R-HST05 Proxy headers never reach a board
 Before a request reaches a user's board, braveduck SHALL remove the proxy secret, the user header and the Access token, and present it to the board as a localhost request. `GET /healthz` SHALL answer without a login.
