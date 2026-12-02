@@ -45,7 +45,7 @@ Scheduled crawls, the TopCV sync, automatic rating, the expiry sweep, distance a
 - **THEN** no crawl, sync, rating or sweep happens until it starts again or the user runs one by hand
 
 ### Requirement: R-CRW06 Polite crawling
-Only one crawl of a given job site SHALL run at a time in the whole process (on a shared server, across all users), a second crawl of a source that is already running MUST be refused, and one crawl MUST stop after 15 minutes.
+Only one crawl of a given job site SHALL run at a time in the whole process (on a shared server, across all users), a second crawl of a source that is already running MUST be refused, and one crawl MUST stop after 15 minutes. A crawl waiting for its site's turn SHALL give up after 2 minutes, without being reported as failing, and is tried again on the next check. One TopCV status sync SHALL run at a time per board: a scheduled or crawl-panel sync is refused while one runs, and a sync asked for directly (the Sync button, the check after an assisted apply) waits for it.
 
 #### Scenario: Two users, one site
 - **WHEN** two users' scheduled VietnamWorks crawls fall due at the same time on a shared server

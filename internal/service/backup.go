@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -18,6 +19,11 @@ import (
 const (
 	backupKeep  = 7
 	backupEvery = 24 * time.Hour
+
+	// A failed daily backup is tried again after backupRetryFirst, the wait
+	// doubling after each further failure up to backupRetryMax.
+	backupRetryFirst = 5 * time.Minute
+	backupRetryMax   = 6 * time.Hour
 )
 
 // A backup's state is its file name in the backups folder:
@@ -123,6 +129,8 @@ func (s *Service) backupDir() (string, error) {
 
 // backupIfDue makes the daily backup once backupEvery has passed since the
 // newest one (on disk, so a restarted board doesn't back up again at once).
+// A failure is logged and backs off (backupRetryFirst … backupRetryMax).
+// Only the scheduler calls it.
 func (s *Service) backupIfDue(ctx context.Context) {
 	names, err := s.backups()
 	if err != nil {
@@ -134,5 +142,14 @@ func (s *Service) backupIfDue(ctx context.Context) {
 			return
 		}
 	}
-	_ = s.dailyBackup(ctx)
+	if s.now().Before(s.backupNext) {
+		return // backing off after a failure
+	}
+	if err := s.dailyBackup(ctx); err != nil {
+		s.backupWait = min(max(2*s.backupWait, backupRetryFirst), backupRetryMax)
+		s.backupNext = s.now().Add(s.backupWait)
+		log.Printf("daily backup failed (next try in %s): %v", s.backupWait, err)
+		return
+	}
+	s.backupWait, s.backupNext = 0, time.Time{}
 }

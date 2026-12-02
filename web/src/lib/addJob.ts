@@ -54,3 +54,9 @@ export function addProblem(s: AddProblem, a: AddProblemAction): AddProblem {
       return { ...s, err: a.err }
   }
 }
+
+/** Whether a finished Add selects the new job: only when the dialog is
+ * still showing the opening that sent it (each opening has a number; null
+ * when closed). Closed while reading, or opened again since: the job is
+ * added and announced, but the selection stays where the user is. */
+export const addLands = (sentIn: number, showing: number | null): boolean => sentIn === showing

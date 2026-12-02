@@ -8,7 +8,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, CircleCheck, MapPin } from 'luc
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { usePhone } from '@/lib/usePhone'
-import { Q, S, guardLeaving, openWindow, profileDirty, type Profile, type ProfileForm, type ProfileOptions } from '@/lib/settings'
+import { Q, S, editorBody, guardLeaving, openWindow, profileDirty, type Profile, type ProfileForm, type ProfileOptions } from '@/lib/settings'
 import { withDefaults } from '@/lib/money'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -32,9 +32,11 @@ function ProfileBody({ close }: { close: () => void }) {
   const form = useFresh(Q.profileForm, S.profileForm)
   const prof = useFresh(Q.profile, S.profile)
   const failed = form.error ?? prof.error
-  if (failed) return <Body><Problem>{t("Couldn't load your profile: {error}", { error: err(failed) })}</Problem></Body>
-  if (!form.ready || !prof.ready) return <Body><Loading /></Body>
-  return <ProfileEditor saved={form.data} profile={prof.data} close={close} />
+  // Once loaded, a failed background refetch keeps the editor and its edits.
+  const show = editorBody({ loaded: form.ready && prof.ready, failed: !!failed })
+  if (show === 'editor' && form.ready && prof.ready) return <ProfileEditor saved={form.data} profile={prof.data} close={close} />
+  if (show === 'problem') return <Body><Problem>{t("Couldn't load your profile: {error}", { error: err(failed) })}</Problem></Body>
+  return <Body><Loading /></Body>
 }
 
 // The editor shows one of two copies of the profile: the form or the whole

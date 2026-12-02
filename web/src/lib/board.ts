@@ -48,7 +48,9 @@ export function undoMove(job: Pick<Job, 'id' | 'status'>): { id: number; status:
 //
 // Steps: choosing (a job, three answers) → asking ("did you send your CV?",
 // after opening the posting) → the next job, until done (no job left). The
-// list is a snapshot taken when the review opens.
+// list is a snapshot taken when the review opens. A move that does not save
+// comes back as "failed": its answer leaves the tally and the job is listed
+// on the end screen (it stays in its lane).
 
 export interface Tally {
   applied: number
@@ -61,6 +63,7 @@ export interface Review {
   i: number
   asking: boolean
   tally: Tally
+  failed: Job[] // moves that did not save
 }
 
 export type ReviewStep = 'choosing' | 'asking' | 'done'
@@ -69,8 +72,9 @@ export type ReviewAction =
   | { type: 'start'; jobs: Job[] }
   | { type: 'ask' }
   | { type: 'answer'; what: keyof Tally }
+  | { type: 'failed'; job: Job; what: keyof Tally }
 
-export const noReview: Review = { queue: [], i: 0, asking: false, tally: { applied: 0, skipped: 0, later: 0 } }
+export const noReview: Review = { queue: [], i: 0, asking: false, tally: { applied: 0, skipped: 0, later: 0 }, failed: [] }
 
 /** The quick review's one transition function. An answer with no job left
  * changes nothing. */
@@ -83,6 +87,9 @@ export function review(s: Review, a: ReviewAction): Review {
     case 'answer':
       if (!s.queue[s.i]) return s
       return { ...s, i: s.i + 1, asking: false, tally: { ...s.tally, [a.what]: s.tally[a.what] + 1 } }
+    case 'failed':
+      if (s.failed.some(j => j.id === a.job.id)) return s
+      return { ...s, tally: { ...s.tally, [a.what]: Math.max(0, s.tally[a.what] - 1) }, failed: [...s.failed, a.job] }
   }
 }
 

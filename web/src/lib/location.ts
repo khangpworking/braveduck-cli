@@ -4,7 +4,9 @@
 //	saved   the location saved on the server, unchanged
 //	picked  a place picked here (this browser's location, a search, the map)
 //
-// Picking always moves to "picked"; Save sends the pin's place.
+// Picking always moves to "picked"; Save sends the pin's place. A location
+// fix arrives up to 15 s after it was asked for: it lands only if the pin
+// is still the one it was asked from (fixMayLand).
 import type { Location, Place } from './settings'
 import { DefaultMaxKM } from './gen/service'
 
@@ -22,5 +24,14 @@ export const pinPlace = (pin: Pin): Place | null => (pin.from === 'none' ? null 
 /** The max commute field as the window opens: the saved one, else the default. */
 export const maxKmField = (saved: Location) => String(saved.max_km || DefaultMaxKM)
 
-/** The max commute Save sends: the typed number, 0 when blank or not a number. */
-export const maxKmToSend = (field: string) => Number(field) || 0
+/** The max commute Save sends: the typed number when it is 1 to 500 km
+ * (R-LOC02), else null and Save asks for one. (0 would mean "keep the old
+ * one" to the server, so a blank field never becomes 0.) */
+export function maxKmToSend(field: string): number | null {
+  const v = field.trim() === '' ? NaN : Number(field)
+  return v >= 1 && v <= 500 ? v : null
+}
+
+/** Whether a location fix may set the pin: only if nothing was picked since
+ * it was asked for (the pin is the same one). */
+export const fixMayLand = (now: Pin, asked: Pin): boolean => now === asked

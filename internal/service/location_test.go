@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/khangpworking/braveduck-cli/internal/core/geo"
 )
@@ -110,5 +111,41 @@ func TestSearchPlaces(t *testing.T) {
 	}
 	if p, err := s.SearchPlaces(context.Background(), "zzzzzz"); err != nil || len(p) != 0 {
 		t.Fatalf("no match = %+v, %v", p, err)
+	}
+}
+
+// An address the geocoder could not find is not cached for good: after
+// geocodeRetryAfter it is looked up again (OpenStreetMap gains addresses),
+// and until then it is not (lookups stay light).
+func TestNotFoundAddressRetriedLater(t *testing.T) {
+	s := newSvc(t)
+	ctx := context.Background()
+	fg := &fakeGeo{places: map[string]geo.Point{}}
+	s.SetGeocoder(fg)
+	j, _ := s.AddJob(ctx, NewJob{Title: "New office"})
+	s.UpdateJob(ctx, j.ID, Patch{Location: ptr("Thu Thiem Tower")})
+	if _, err := s.SetLocation(ctx, geo.Point{Lat: 10.7725, Lng: 106.6980}, "Bến Thành", 8); err != nil {
+		t.Fatal(err)
+	}
+	s.UpdateDistances(ctx, 20)
+	if got, _ := s.GetJob(ctx, j.ID); got.CompanyGeoStatus != "geocode_failed" || fg.calls != 1 {
+		t.Fatalf("first pass: status %q, %d lookups", got.CompanyGeoStatus, fg.calls)
+	}
+
+	fg.places["Thu Thiem Tower"] = geo.Point{Lat: 10.78, Lng: 106.72}
+	start := s.now()
+	s.now = func() time.Time { return start.Add(geocodeRetryAfter - time.Hour) }
+	s.UpdateDistances(ctx, 20)
+	if fg.calls != 1 {
+		t.Fatalf("a recent not-found answer was looked up again (%d lookups)", fg.calls)
+	}
+
+	s.now = func() time.Time { return start.Add(geocodeRetryAfter + time.Hour) }
+	res, _ := s.UpdateDistances(ctx, 20)
+	if fg.calls != 2 || res.Lookups != 1 {
+		t.Fatalf("an old not-found answer was not retried: %d lookups, pass %+v", fg.calls, res)
+	}
+	if got, _ := s.GetJob(ctx, j.ID); got.CompanyGeoStatus != "ok" || !got.HasDistance {
+		t.Fatalf("after the retry: status %q, distance %v", got.CompanyGeoStatus, got.HasDistance)
 	}
 }

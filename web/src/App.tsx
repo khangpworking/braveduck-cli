@@ -302,7 +302,7 @@ export default function App() {
           jobs={rows}
           open={reviewing}
           onOpenChange={setReviewing}
-          onMove={(job, to) => save.mutate({ id: job.id, status: to })}
+          onMove={(job, to) => save.mutateAsync({ id: job.id, status: to })}
         />
       </Deferred>
       <Toaster position="bottom-center" />

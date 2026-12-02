@@ -1,6 +1,6 @@
 // Pieces every settings window uses: the window itself, labelled fields,
 // tags, choices, money, and a plain select.
-import { Fragment, useId, useState } from 'react'
+import { Fragment, useId, useRef, useState } from 'react'
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { Plus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -93,12 +93,15 @@ export function CloseButton() {
 /**
  * What's saved, fetched again each time a window opens (live updates keep
  * the cache fresh, but a form must not start from an old copy). ready is
- * true once this opening's answer is in.
+ * true once this opening's answer is in, and stays true (with the last
+ * data) if a later background refetch fails.
  */
 export function useFresh<T>(queryKey: readonly unknown[], queryFn: () => Promise<T>): Fresh<T> {
   const q = useQuery({ queryKey, queryFn, refetchOnMount: 'always' })
-  const ready = q.isSuccess && q.isFetchedAfterMount
-  return ready ? { ...q, ready, data: q.data } : { ...q, ready: false }
+  const loaded = useRef(false)
+  if (q.isSuccess && q.isFetchedAfterMount) loaded.current = true
+  const ready = loaded.current && q.data !== undefined
+  return ready ? { ...q, ready, data: q.data as T } : { ...q, ready: false }
 }
 
 type Fresh<T> = Omit<UseQueryResult<T>, 'data'> & ({ ready: true; data: T } | { ready: false; data?: T })

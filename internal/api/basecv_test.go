@@ -49,9 +49,13 @@ func TestBaseCVUploadAndDownload(t *testing.T) {
 		t.Fatalf("after upload = %+v", got)
 	}
 
-	// Uploading again asks first; replace=true goes ahead.
-	if resp := uploadCV(t, ts.URL, "cv.md", "# Khang\n\nData analyst, five years of SQL and Python at Duck Co.", false); resp.StatusCode != http.StatusConflict {
-		t.Fatalf("second upload = %d, want 409", resp.StatusCode)
+	// Uploading again asks first; replace=true goes ahead. The 409 says
+	// why with a code, so the board asks only this question on it.
+	resp409 := uploadCV(t, ts.URL, "cv.md", "# Khang\n\nData analyst, five years of SQL and Python at Duck Co.", false)
+	var conflict ErrorReply
+	json.NewDecoder(resp409.Body).Decode(&conflict)
+	if resp409.StatusCode != http.StatusConflict || conflict.Code != "about_me_filled" {
+		t.Fatalf("second upload = %d %+v, want 409 with code about_me_filled", resp409.StatusCode, conflict)
 	}
 	if resp := uploadCV(t, ts.URL, "cv.md", "# Khang\n\nData analyst, five years of SQL and Python at Duck Co.", true); resp.StatusCode != http.StatusCreated {
 		t.Fatalf("replace = %d", resp.StatusCode)

@@ -355,6 +355,11 @@ func (s *Server) open(name string) (*tenant, error) {
 	if s.opts.Companies != nil {
 		svc.SetCompanyRegister(s.opts.Companies)
 	}
+	if s.logins != nil {
+		// A user the operator disabled or removed has their crawls,
+		// rating, sweeps and backups paused until enabled again.
+		svc.SetSchedulerPaused(func() bool { return s.logins.disabled(name) })
+	}
 
 	tok := make([]byte, 32)
 	if _, err := rand.Read(tok); err != nil {

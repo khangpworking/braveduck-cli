@@ -1,9 +1,12 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -122,5 +125,63 @@ func TestStalePartialBackupRemoved(t *testing.T) {
 	}
 	if b, _ := s.backups(); len(b) != 1 {
 		t.Fatalf("backups = %v, want the day's copy", b)
+	}
+}
+
+// A daily backup that keeps failing (a full disk, a folder it can't write)
+// is not retried every minute: the wait doubles from backupRetryFirst up to
+// backupRetryMax, each failure is logged once, and a success starts over.
+func TestFailingBackupBacksOff(t *testing.T) {
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	failures := func() int { return strings.Count(logged.String(), "daily backup failed") }
+
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "braveduck.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	s := New(st)
+	s.SetDataDir(dir)
+	clock := time.Date(2026, 11, 5, 9, 0, 0, 0, time.Local)
+	s.now = func() time.Time { return clock }
+	ctx := context.Background()
+	blocker := filepath.Join(dir, "backups") // a file where the folder goes
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	s.backupIfDue(ctx)
+	if failures() != 1 {
+		t.Fatalf("first failure logged %d times, want 1", failures())
+	}
+	for range 4 { // the scheduler's next ticks
+		clock = clock.Add(time.Minute)
+		s.backupIfDue(ctx)
+	}
+	if failures() != 1 {
+		t.Fatalf("a failing backup was retried every tick: %d tries in 5 minutes", failures())
+	}
+	clock = clock.Add(backupRetryFirst)
+	s.backupIfDue(ctx)
+	if failures() != 2 {
+		t.Fatalf("no retry after the first wait: %d tries", failures())
+	}
+	clock = clock.Add(backupRetryFirst + time.Minute)
+	s.backupIfDue(ctx)
+	if failures() != 2 {
+		t.Fatal("the wait did not grow after a second failure")
+	}
+
+	os.Remove(blocker)
+	clock = clock.Add(backupRetryMax)
+	s.backupIfDue(ctx)
+	if b, _ := s.backups(); len(b) != 1 {
+		t.Fatalf("backups after the problem went away = %v", b)
+	}
+	if s.backupWait != 0 {
+		t.Fatal("a success did not reset the wait")
 	}
 }

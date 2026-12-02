@@ -214,3 +214,52 @@ func TestAgentKeyFollowsTheLoginUsers(t *testing.T) {
 		t.Fatalf("no users file: %d, want 401", c)
 	}
 }
+
+// A user disabled or removed in the login service's users file has their
+// scheduled work (crawls, rating, sweeps, backups) paused, and it resumes
+// once they are enabled again. An unreadable file pauses nobody.
+func TestDisabledUserSchedulerPauses(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	usersFile := filepath.Join(t.TempDir(), "users_database.yml")
+	write := func(yml string) {
+		t.Helper()
+		if err := os.WriteFile(usersFile, []byte(yml), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		future := time.Now().Add(time.Duration(len(yml)) * time.Second)
+		os.Chtimes(usersFile, future, future)
+	}
+	write("users:\n  alice:\n    disabled: false\n  bob:\n    disabled: true\n")
+	dir := t.TempDir()
+	for _, u := range []string{"alice", "bob"} {
+		if err := os.MkdirAll(filepath.Join(dir, u), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := New(context.Background(), Options{Dir: dir, UserHeader: "Remote-User", Secret: secret, MaxUsers: 5,
+		UsersFile: usersFile, Tick: 10 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	backedUp := func(u string) bool {
+		names, _ := filepath.Glob(filepath.Join(dir, u, "backups", "braveduck-*.db"))
+		return len(names) > 0
+	}
+	waitFor := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			if ok() {
+				return
+			}
+		}
+		t.Fatalf("timed out waiting for %s", what)
+	}
+	waitFor("alice's daily backup", func() bool { return backedUp("alice") })
+	time.Sleep(100 * time.Millisecond) // several of bob's ticks
+	if backedUp("bob") {
+		t.Fatal("a disabled user's scheduler kept running (made a backup)")
+	}
+	write("users:\n  alice:\n    disabled: false\n  bob:\n    disabled: false\n    password: 'x'\n")
+	waitFor("bob's backup once enabled again", func() bool { return backedUp("bob") })
+}

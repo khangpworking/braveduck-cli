@@ -16,7 +16,7 @@ export function QuickReview({ jobs, open, onOpenChange, onMove }: {
   jobs: Job[]
   open: boolean
   onOpenChange: (o: boolean) => void
-  onMove: (job: Job, to: Status) => void
+  onMove: (job: Job, to: Status) => Promise<unknown>
 }) {
   const { t } = useTranslation()
   const [state, dispatch] = useReducer(review, noReview)
@@ -25,21 +25,21 @@ export function QuickReview({ jobs, open, onOpenChange, onMove }: {
     if (open) dispatch({ type: 'start', jobs })
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const { queue, i, tally } = state
+  const { queue, i, tally, failed } = state
   const asking = reviewStep(state) === 'asking'
   const job = queue[i]
   const next = (what: keyof Tally) => dispatch({ type: 'answer', what })
   const later = () => job && next('later')
-  const skip = () => {
+  // The next job comes at once; a move that then fails is taken back off
+  // the tally and named on the end screen (its error toast shows too).
+  const move = (to: Status, what: keyof Tally) => {
     if (!job) return
-    onMove(job, 'closed')
-    next('skipped')
+    const moved = job
+    onMove(moved, to).catch(() => dispatch({ type: 'failed', job: moved, what }))
+    next(what)
   }
-  const applied = () => {
-    if (!job) return
-    onMove(job, 'applied')
-    next('applied')
-  }
+  const skip = () => move('closed', 'skipped')
+  const applied = () => move('applied', 'applied')
   const openPosting = () => {
     const url = job && postingUrl(job)
     if (url) window.open(url, '_blank', 'noopener')
@@ -139,6 +139,11 @@ export function QuickReview({ jobs, open, onOpenChange, onMove }: {
                 l: tally.later,
               })}
             </p>
+            {failed.length > 0 && (
+              <p className="text-body text-danger" role="alert" data-review-failed>
+                {t("These didn't save and stay where they were: {jobs}", { jobs: failed.map(j => j.title).join(', ') })}
+              </p>
+            )}
             <Button size="lg" onClick={() => onOpenChange(false)}>
               {t('Back to the list')}
             </Button>

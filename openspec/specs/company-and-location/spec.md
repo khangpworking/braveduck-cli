@@ -20,7 +20,7 @@ The maximum commute SHALL default to 10 km and MUST be between 1 and 500 km when
 - **THEN** the change is refused
 
 ### Requirement: R-LOC03 Job distances
-Each job's distance SHALL be measured from the user's location to its workplace, using cached address lookups first and at most 20 new Nominatim lookups per pass, made a few at a time while the board runs. A lookup that fails for network reasons MUST NOT be cached, so it is tried again later. Without a user location, no distance SHALL be shown.
+Each job's distance SHALL be measured from the user's location to its workplace, using cached address lookups first and at most 20 new Nominatim lookups per pass, made a few at a time while the board runs. A lookup that fails for network reasons MUST NOT be cached, so it is tried again later. An address the geocoder found nothing for SHALL be cached as not found and looked up again after 30 days, since the map gains addresses. Without a user location, no distance SHALL be shown.
 
 #### Scenario: Many new jobs
 - **WHEN** a crawl adds 50 jobs with new addresses

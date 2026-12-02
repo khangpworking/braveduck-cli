@@ -73,3 +73,18 @@ test('quick review keys: a held key repeats nothing', () => {
   expect(reviewKey(key(' '), false)).toBe('later')
   expect(reviewKey(key('x', { ctrlKey: true }), false)).toBeNull()
 })
+
+// Leftovers 2026-12-03: a move that did not save is not counted as done,
+// and the end screen names the job.
+test('quick review: a failed move is taken off the tally and listed', () => {
+  let s: Review = review(noReview, { type: 'start', jobs: rows })
+  s = review(s, { type: 'answer', what: 'skipped' })
+  s = review(s, { type: 'answer', what: 'applied' })
+  s = review(s, { type: 'failed', job: rows[0], what: 'skipped' })
+  expect(s.tally).toEqual({ applied: 1, skipped: 0, later: 0 })
+  expect(s.failed).toEqual([rows[0]])
+  expect(s.i).toBe(2) // the review goes on
+  // The same failure twice counts once.
+  expect(review(s, { type: 'failed', job: rows[0], what: 'skipped' })).toEqual(s)
+  expect(review(s, { type: 'start', jobs: rows }).failed).toEqual([])
+})

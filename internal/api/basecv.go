@@ -29,6 +29,9 @@ func (s *server) getBaseCV(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, out, err)
 }
 
+// codeAboutMeFilled marks the 409 that asks "replace About me?".
+const codeAboutMeFilled = "about_me_filled"
+
 // uploadBaseCV takes a multipart form: "file", and "replace"=true to
 // overwrite an "About me" the user already wrote (else 409).
 func (s *server) uploadBaseCV(w http.ResponseWriter, r *http.Request) {
@@ -52,7 +55,8 @@ func (s *server) uploadBaseCV(w http.ResponseWriter, r *http.Request) {
 	}
 	cv, err := s.svc.UploadCV(r.Context(), hdr.Filename, data, r.FormValue("replace") == "true")
 	if errors.Is(err, service.ErrAboutMeFilled) {
-		writeErr(w, http.StatusConflict, err)
+		// The code tells this 409 from any other (web/src/lib/cvUpload.ts).
+		writeJSON(w, http.StatusConflict, ErrorReply{Error: err.Error(), Code: codeAboutMeFilled})
 		return
 	}
 	reply(w, http.StatusCreated, cv, err)

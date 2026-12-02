@@ -46,10 +46,12 @@ func (s *Store) ClearUserLocation(ctx context.Context) error {
 }
 
 // Geocoded is a cached lookup; Found false means the address matched nothing.
+// At is when it was looked up (set by GetGeocode; PutGeocode takes now).
 type Geocoded struct {
 	Found    bool
 	Lat, Lng float64
 	Label    string
+	At       time.Time
 }
 
 // GetGeocode returns the cached lookup for query; ok is false if never looked up.
@@ -57,8 +59,8 @@ func (s *Store) GetGeocode(ctx context.Context, query string) (Geocoded, bool, e
 	var g Geocoded
 	var found int
 	var lat, lng sql.NullFloat64
-	var label sql.NullString
-	err := s.db.QueryRowContext(ctx, "SELECT found, lat, lng, label FROM geocode_cache WHERE query = ?", query).Scan(&found, &lat, &lng, &label)
+	var label, at sql.NullString
+	err := s.db.QueryRowContext(ctx, "SELECT found, lat, lng, label, at FROM geocode_cache WHERE query = ?", query).Scan(&found, &lat, &lng, &label, &at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Geocoded{}, false, nil
 	}
@@ -66,10 +68,12 @@ func (s *Store) GetGeocode(ctx context.Context, query string) (Geocoded, bool, e
 		return Geocoded{}, false, err
 	}
 	g.Found, g.Lat, g.Lng, g.Label = found == 1, lat.Float64, lng.Float64, label.String
+	g.At, _ = time.Parse(time.RFC3339, at.String) // unreadable: zero, so old
 	return g, true, nil
 }
 
-// PutGeocode caches a lookup (including "not found", so it isn't retried).
+// PutGeocode caches a lookup (including "not found", retried only after a
+// while: see service.geocodeRetryAfter).
 func (s *Store) PutGeocode(ctx context.Context, query string, g Geocoded, now time.Time) error {
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO geocode_cache (query, found, lat, lng, label, at) VALUES (?, ?, ?, ?, ?, ?)
