@@ -1,7 +1,7 @@
 // How jobs read on the board: stage names, grades, pay, distance, and what to
 // do today. Pure functions over the API's Job, so they're easy to test.
 import type { Job, Status, TodayGroup } from './api'
-import { ScoreScored } from './gen/jobs'
+import { GeoOK, ScoreScored } from './gen/jobs'
 import { N_ } from './n'
 
 export const STAGES: { id: Status; name: string }[] = [
@@ -79,7 +79,7 @@ export const payUndisclosed = (salary: string) =>
 
 /** Kilometres from home, when the company's address was found. */
 export const km = (j: Job) =>
-  j.company_geo_status === 'ok' ? Math.round(j.company_distance_km) : null
+  j.company_geo_status === GeoOK ? Math.round(j.company_distance_km) : null
 
 /** Drops the legal form, so rows show "Hoa Sen Vàng", not "Công ty TNHH Hoa Sen Vàng". */
 export const shortCompany = (c: string) =>

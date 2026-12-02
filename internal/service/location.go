@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/khangpworking/braveduck-cli/internal/core/geo"
+	"github.com/khangpworking/braveduck-cli/internal/core/jobs"
 	"github.com/khangpworking/braveduck-cli/internal/store"
 )
 
@@ -135,8 +136,8 @@ func (s *Service) UpdateDistances(ctx context.Context, maxLookups int) (Distance
 	for _, j := range all {
 		addr := strings.TrimSpace(j.Location)
 		if addr == "" {
-			if j.CompanyGeoStatus != "no_address" {
-				_ = s.st.SetJobDistance(ctx, j.ID, 0, false, "no_address")
+			if j.CompanyGeoStatus != jobs.GeoNoAddress {
+				_ = s.st.SetJobDistance(ctx, j.ID, 0, false, jobs.GeoNoAddress)
 			}
 			continue
 		}
@@ -166,11 +167,11 @@ func (s *Service) UpdateDistances(ctx context.Context, maxLookups int) (Distance
 			_ = s.st.PutGeocode(ctx, key, g, s.now())
 		}
 		if !g.Found {
-			_ = s.st.SetJobDistance(ctx, j.ID, 0, false, "geocode_failed")
+			_ = s.st.SetJobDistance(ctx, j.ID, 0, false, jobs.GeoGeocodeFailed)
 			continue
 		}
 		km := geo.DistanceKM(home, geo.Point{Lat: g.Lat, Lng: g.Lng})
-		_ = s.st.SetJobDistance(ctx, j.ID, km, true, "ok")
+		_ = s.st.SetJobDistance(ctx, j.ID, km, true, jobs.GeoOK)
 		res.Measured++
 	}
 	return res, nil

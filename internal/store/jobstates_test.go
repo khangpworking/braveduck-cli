@@ -59,3 +59,32 @@ func TestCVStatusNoneThenReady(t *testing.T) {
 		t.Fatalf("after SaveCV cv_status = %q", j.CVStatus)
 	}
 }
+
+// company_geo_status takes only a declared status, and a distance only with
+// GeoOK; a refused write leaves the job as it was.
+func TestSetJobDistanceTakesOnlyDeclared(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "board.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	ctx := context.Background()
+	id, err := s.Add(ctx, jobs.Job{Title: "Engineer"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetJobDistance(ctx, id, 7, true, jobs.GeoOK); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []struct {
+		km     bool
+		status string
+	}{{true, "pending"}, {false, jobs.GeoOK}, {true, jobs.GeoNoAddress}, {false, ""}} {
+		if err := s.SetJobDistance(ctx, id, 3, bad.km, bad.status); err == nil {
+			t.Errorf("SetJobDistance(hasKM %v, %q) was written", bad.km, bad.status)
+		}
+	}
+	if j, _ := s.Get(ctx, id); j.CompanyGeoStatus != jobs.GeoOK || j.CompanyDistanceKM != 7 {
+		t.Fatalf("job = %q %v km", j.CompanyGeoStatus, j.CompanyDistanceKM)
+	}
+}

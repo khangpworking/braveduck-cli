@@ -15,6 +15,8 @@ import {
   ClearGraceDays,
   CVReady,
   FollowUpDays,
+  GeoGeocodeFailed,
+  GeoNoAddress,
   TopcvRejected,
   TopcvSeen,
   TopcvSent,
@@ -222,9 +224,9 @@ function Facts({ job }: { job: Job }) {
   const where =
     k !== null
       ? t('{n} km from home', { n: k })
-      : job.company_geo_status === 'no_address'
+      : job.company_geo_status === GeoNoAddress
         ? t('No address')
-        : job.company_geo_status === 'geocode_failed'
+        : job.company_geo_status === GeoGeocodeFailed
           ? t('Address not found on the map')
           : '–'
   return (

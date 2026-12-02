@@ -126,3 +126,19 @@ const (
 	CVNone  = ""
 	CVReady = "ready"
 )
+
+// Distance lookup (jobs.company_geo_status), written only by
+// store.SetJobDistance. "" until the first pass (and after the user clears
+// their location); a pass that runs out of lookups leaves a job as it was.
+// A place the geocoder can't find stays "geocode_failed" until the job's
+// address changes (the geocode cache keeps the miss).
+
+const (
+	GeoNone          = ""
+	GeoOK            = "ok"             // CompanyDistanceKM is set
+	GeoNoAddress     = "no_address"     // the job has no location
+	GeoGeocodeFailed = "geocode_failed" // the geocoder found no such place
+)
+
+// GeoStatuses are the statuses a distance pass writes (GeoNone excluded).
+var GeoStatuses = []string{GeoOK, GeoNoAddress, GeoGeocodeFailed}

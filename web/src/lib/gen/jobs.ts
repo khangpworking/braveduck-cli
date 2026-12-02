@@ -155,8 +155,8 @@ export interface Job {
   /**
    * Geo/company signals used by geoDealbreakers, filled in the background.
    */
-  company_distance_km: number /* float64 */; // meaningful only when CompanyGeoStatus == "ok"
-  company_geo_status: string; // "" / pending / ok / no_address / geocode_failed
+  company_distance_km: number /* float64 */; // meaningful only when CompanyGeoStatus == GeoOK
+  company_geo_status: string; // GeoNone/OK/NoAddress/GeocodeFailed (states.go)
   /**
    * What the business register says about the company (core/company):
    * CompanyActiveDate is the day it started operating (YYYY-MM-DD), ""
@@ -210,3 +210,7 @@ export const TopcvSuitable = "suitable";
 export const TopcvRejected = "rejected";
 export const CVNone = "";
 export const CVReady = "ready";
+export const GeoNone = "";
+export const GeoOK = "ok"; // CompanyDistanceKM is set
+export const GeoNoAddress = "no_address"; // the job has no location
+export const GeoGeocodeFailed = "geocode_failed"; // the geocoder found no such place
