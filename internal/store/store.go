@@ -508,17 +508,6 @@ func (s *Store) Toggle(ctx context.Context, id int64, flag string, now time.Time
 	return affectedOne(res)
 }
 
-// SetStatus moves a job to a new lane, stamping updated_at.
-func (s *Store) SetStatus(ctx context.Context, id int64, status string, now time.Time) error {
-	res, err := s.db.ExecContext(ctx,
-		"UPDATE jobs SET status = ?, updated_at = ? WHERE id = ?",
-		status, now.UTC().Format(time.RFC3339), id)
-	if err != nil {
-		return err
-	}
-	return affectedOne(res)
-}
-
 // SetApplyState updates the apply pipeline state (and optional detail), stamping
 // both apply_updated_at and updated_at.
 func (s *Store) SetApplyState(ctx context.Context, id int64, state, detail string, now time.Time) error {
