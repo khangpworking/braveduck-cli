@@ -101,6 +101,7 @@ func (s *Service) ListJobs(ctx context.Context, f ListFilter) ([]jobs.Job, error
 func decorate(j *jobs.Job, now time.Time, maxKM float64) {
 	j.Dealbreakers = jobs.Dealbreakers(*j, now, maxKM)
 	j.Clock = jobs.ClockOf(*j, now)
+	j.FollowUpDue = jobs.FollowUpDue(*j, now)
 	if j.ApplyState == jobs.ApplyFilling && applyStale(*j, now) {
 		j.ApplyState, j.ApplyDetail = jobs.ApplyNone, ""
 	}

@@ -60,6 +60,12 @@ export interface Clock {
   date: string; // the deadline or the day it was sent
   closes_in?: number /* int */; // see above
 }
+/**
+ * FollowUpDays is how long an application goes without an answer before a
+ * follow-up is due: after the applied date, or after the last follow-up when
+ * one was recorded (R-PIP07, R-PIP08).
+ */
+export const FollowUpDays = 7;
 
 //////////
 // source: job.go
@@ -109,6 +115,7 @@ export interface Job {
   ratings?: { [key: string]: ModelRating};
   dealbreakers?: string[]; // computed by the service (Dealbreakers), not stored
   clock?: Clock; // computed by the service (ClockOf), not stored
+  followup_due?: boolean; // computed by the service (FollowUpDue), not stored
   /**
    * Apply pipeline.
    */

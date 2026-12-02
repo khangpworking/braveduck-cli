@@ -57,7 +57,7 @@ export const Company = ({ job }: { job: Job }) => <>{shortCompany(job.company)}<
 
 /**
  * What's due, in the row itself rather than a banner: a posting closing within
- * a week, or an application a week without an answer (and no follow-up yet).
+ * a week, or an application due a follow-up (the server's rule, as Today).
  */
 export function Due({ job }: { job: Job }) {
   const { t } = useTranslation()
@@ -71,7 +71,7 @@ export function Due({ job }: { job: Job }) {
       </span>
     )
   }
-  if (c?.kind === 'applied' && job.status === 'applied' && c.days >= 7 && !job.followup_sent_at) {
+  if (c?.kind === 'applied' && job.followup_due) {
     return (
       <span className="mt-1 inline-flex items-center gap-1 text-small font-semibold text-warning">
         <MessageCircle className="size-4" />

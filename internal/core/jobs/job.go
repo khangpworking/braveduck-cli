@@ -49,6 +49,7 @@ type Job struct {
 	Ratings        map[string]ModelRating `json:"ratings,omitempty"`
 	Dealbreakers   []string               `json:"dealbreakers,omitempty"` // computed by the service (Dealbreakers), not stored
 	Clock          *Clock                 `json:"clock,omitempty"`        // computed by the service (ClockOf), not stored
+	FollowUpDue    bool                   `json:"followup_due,omitempty"` // computed by the service (FollowUpDue), not stored
 
 	// Apply pipeline.
 	ApplyMethod    string `json:"apply_method"` // email/platform

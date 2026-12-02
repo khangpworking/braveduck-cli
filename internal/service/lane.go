@@ -14,22 +14,30 @@ import (
 //   - Saved or Waiting to Applied starts the no-answer clock (R-PIP03): the
 //     applied date is appliedOn (YYYY-MM-DD) when known, else today, unless
 //     the job already has one.
+//   - Applying again (Saved or Waiting to Applied) drops a follow-up
+//     recorded for an earlier application, so Today counts from the
+//     applied date again (R-PIP07, R-PIP08).
 //   - A job the sweep closed that moves out of Closed is kept (R-PIP05), so
-//     the next sweep doesn't close it again.
+//     the next sweep doesn't close it again, unless the same edit sets keep.
 //
 // to must be a valid lane (jobs.ValidStage).
 func (s *Service) lanePatch(before jobs.Job, to, appliedOn string, p Patch) Patch {
 	p.Status = &to
-	if to != jobs.StageClosed && before.Status == jobs.StageClosed && strings.Contains(before.Notes, sweptNote) {
+	if p.Keep == nil && to != jobs.StageClosed && before.Status == jobs.StageClosed && strings.Contains(before.Notes, sweptNote) {
 		keep := true
 		p.Keep = &keep
 	}
-	if to == jobs.StageApplied && jobs.IsOpen(before.Status) && jobs.ParseExpiry(before.ExpiresAt).Kind != jobs.KindApplied {
+	given := p.ExpiresAt != nil && jobs.ParseExpiry(*p.ExpiresAt).Kind == jobs.KindApplied // the same edit names the date
+	if to == jobs.StageApplied && jobs.IsOpen(before.Status) && !given && jobs.ParseExpiry(before.ExpiresAt).Kind != jobs.KindApplied {
 		if appliedOn == "" {
 			appliedOn = s.now().Format("2006-01-02")
 		}
 		anchor := jobs.AppliedPrefix + appliedOn
 		p.ExpiresAt = &anchor
+	}
+	if to == jobs.StageApplied && jobs.IsOpen(before.Status) && before.FollowupSentAt != "" {
+		none := ""
+		p.FollowupSentAt = &none
 	}
 	return p
 }

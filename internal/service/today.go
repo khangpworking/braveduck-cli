@@ -33,7 +33,6 @@ type TodayGroup struct {
 const (
 	todayPerGroup     = 3
 	todayDeadlineDays = 7
-	todayFollowUpDays = 7
 )
 
 // Today returns the groups that have something in them, in a fixed order.
@@ -72,17 +71,14 @@ func todayGroups(all []jobs.Job, now time.Time) []TodayGroup {
 			if d, ok := days(e.Date); ok && d >= 0 && d <= todayDeadlineDays {
 				deadlines = append(deadlines, ranked{job: j, key: -float64(d), why: closesIn(d)})
 			}
-		case e.Kind == jobs.KindApplied && j.Status == jobs.StageApplied:
+		case jobs.FollowUpDue(j, now):
 			// Counted from the last time the user asked, if they have.
-			d, ok := days(e.Date)
+			d, asked, _ := jobs.FollowUpQuietDays(j, now)
 			why := "applied %d days ago"
-			if t, err := time.Parse(time.RFC3339, j.FollowupSentAt); err == nil {
-				d, ok = days(t.In(now.Location()).Format("2006-01-02"))
+			if asked {
 				why = "followed up %d days ago"
 			}
-			if ok && -d >= todayFollowUpDays {
-				followUps = append(followUps, ranked{job: j, key: float64(-d), why: fmt.Sprintf(why, -d)})
-			}
+			followUps = append(followUps, ranked{job: j, key: float64(d), why: fmt.Sprintf(why, d)})
 		}
 	}
 

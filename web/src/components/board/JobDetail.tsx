@@ -7,7 +7,7 @@ import { applySite, draftOf, getPlatforms, mailto } from '@/lib/jobApi'
 import { GRADES, STAGES, grade, isOpen, rateButton, km, pay, payUndisclosed, postingUrl, reasons, registerUrl, sourceName, stageName, steps, type Step } from '@/lib/jobs'
 import { locale } from '@/lib/i18n'
 import { N_ } from '@/lib/n'
-import { ApplyConfirm, ApplyFilling, ApplySent } from '@/lib/gen/jobs'
+import { ApplyConfirm, ApplyFilling, ApplySent, ApplySilenceDays, ClearGraceDays, FollowUpDays } from '@/lib/gen/jobs'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -32,7 +32,7 @@ export interface Move {
   (job: Job, to: Status, opts?: { next?: boolean }): void
 }
 
-const FOLLOW_UP_DAYS = 7
+const FOLLOW_UP_DAYS = FollowUpDays
 const DAY = 86_400_000
 
 /** Whole days since an RFC 3339 time, or null. */
@@ -51,7 +51,6 @@ function NextStep({ job, a }: { job: Job; a: JobActions }) {
   const keepHint = job.keep ? '' : ' ' + t('To stop that, choose Keep in the ⋯ menu.')
   if (job.status === 'applied' && c?.kind === 'applied') {
     const asked = daysSince(job.followup_sent_at)
-    const quiet = asked ?? c.days
     if (c.state !== 'silent' && !job.keep && !job.pinned) {
       // The sweep's countdown: no answer for weeks closes the application.
       return (
@@ -61,13 +60,13 @@ function NextStep({ job, a }: { job: Job; a: JobActions }) {
             {t('Moves to Closed in {n} days', { n: Math.max(0, c.closes_in ?? 0) })}
           </span>
           <span className="text-muted-foreground">
-            {t('Applications with no answer for {n} days move to Closed.', { n: 27 })}
+            {t('Applications with no answer for {n} days move to Closed.', { n: ApplySilenceDays + ClearGraceDays })}
             {keepHint}
           </span>
         </Card>
       )
     }
-    if (quiet >= FOLLOW_UP_DAYS) {
+    if (job.followup_due) {
       const sent = new Date(c.date).toLocaleDateString(locale(), { day: 'numeric', month: 'numeric' })
       const msg = t('Hello, I applied for the {title} position on {date}. I would be glad to talk more about it.', { title: job.title, date: sent })
       return (
