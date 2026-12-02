@@ -3,7 +3,12 @@
 import type { Setup } from './api'
 import { N_ } from './n'
 
-/** Every settings window. Open one from anywhere with openWindow(name). */
+/** Every settings window. Open one from anywhere with openWindow(name).
+ *
+ * At most one window is open: Settings keeps one slot (null or a name).
+ * openWindow (or a row in Settings) closes the Settings sheet and fills the
+ * slot, replacing any window already open; a window's close empties it.
+ * "agent" exists only on a shared server. */
 export type WindowName =
   | 'profile'
   | 'cv'

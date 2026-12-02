@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { ApiError, jobChanged, type Job, type JobPatch } from '@/lib/api'
 import * as jobApi from '@/lib/jobApi'
 import { N_ } from '@/lib/n'
+import { openWindow } from '@/lib/windows'
 import type { AskKind } from './AskAI'
 
 export function useJobActions(job: Job) {
@@ -91,7 +92,7 @@ export function useJobActions(job: Job) {
     onError: (e: Error) => {
       if (e instanceof ApiError && e.body.code === 'profile_empty') {
         toast(t('Fill in your profile first, so there’s something to rate jobs against.'))
-        window.dispatchEvent(new CustomEvent('braveduck:open', { detail: 'profile' }))
+        openWindow('profile')
         return
       }
       toast.error(t(e.message))
