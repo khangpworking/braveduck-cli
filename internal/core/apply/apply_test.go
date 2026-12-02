@@ -44,19 +44,6 @@ func TestPlatformOf(t *testing.T) {
 	}
 }
 
-func TestValidState(t *testing.T) {
-	for _, s := range []ApplyState{StateQueued, StateFilling, StateApplied, StateFailed, StateCooldown} {
-		if !ValidState(s) {
-			t.Errorf("ValidState(%q) = false, want true", s)
-		}
-	}
-	for _, s := range []ApplyState{"", "done", "pending"} {
-		if ValidState(s) {
-			t.Errorf("ValidState(%q) = true, want false", s)
-		}
-	}
-}
-
 func TestCooldownRemaining(t *testing.T) {
 	now := time.Date(2026, 7, 5, 12, 0, 0, 0, time.UTC)
 

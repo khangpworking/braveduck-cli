@@ -222,7 +222,7 @@ type Clock struct {
 func ClockOf(j Job, now time.Time) *Clock {
 	p := ParseExpiry(j.ExpiresAt)
 	switch {
-	case (j.Status == "saved" || j.Status == "waiting") && p.Kind == KindDeadline:
+	case IsOpen(j.Status) && p.Kind == KindDeadline:
 		e := ExpiryStateOf(j.ExpiresAt, now)
 		if !e.HasDays {
 			return nil
@@ -233,7 +233,7 @@ func ClockOf(j Job, now time.Time) *Clock {
 			c.ClosesIn = &n
 		}
 		return c
-	case j.Status == "applied" && p.Kind == KindApplied:
+	case j.Status == StageApplied && p.Kind == KindApplied:
 		a := AppliedStateOf(j.ExpiresAt, now)
 		if !a.OK {
 			return nil

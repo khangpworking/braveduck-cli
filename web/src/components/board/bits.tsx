@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
 export function GradeBadge({ job, size = 'md' }: { job: Job; size?: 'md' | 'lg' }) {
   const { t } = useTranslation()
   const g = grade(job)
-  const label = job.score_status === 'pending' ? t('Rating…') : t(GRADES[g].label)
+  const label = t(GRADES[g].label)
   return (
     <span
       title={label}

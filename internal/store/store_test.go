@@ -136,14 +136,11 @@ func TestUpdateAndStateHelpers(t *testing.T) {
 		t.Errorf("updated_at not stamped: %q", got.UpdatedAt)
 	}
 
-	if err := s.SetStatus(ctx, id, "applied", later); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetApplyState(ctx, id, "queued", "waiting for cooldown", later); err != nil {
+	if err := s.SetApplyState(ctx, id, jobs.ApplyConfirm, "did you submit it?", later); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = s.Get(ctx, id)
-	if got.Status != "applied" || got.ApplyState != "queued" || got.ApplyDetail != "waiting for cooldown" {
+	if got.ApplyState != jobs.ApplyConfirm || got.ApplyDetail != "did you submit it?" {
 		t.Errorf("state helpers: %+v", got)
 	}
 }
@@ -161,8 +158,8 @@ func TestDeleteAndMissing(t *testing.T) {
 	if err := s.Delete(ctx, id); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("Delete missing = %v, want ErrNoRows", err)
 	}
-	if err := s.SetStatus(ctx, 999, "applied", now); !errors.Is(err, sql.ErrNoRows) {
-		t.Errorf("SetStatus missing = %v, want ErrNoRows", err)
+	if err := s.SetApplyState(ctx, 999, jobs.ApplySent, "", now); !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("SetApplyState missing = %v, want ErrNoRows", err)
 	}
 }
 

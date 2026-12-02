@@ -1,12 +1,13 @@
 import { lazy, memo, useEffect, useState } from 'react'
-import { ArrowLeft, ArrowUpRight, Check, ChevronDown, ChevronRight, CircleAlert, Copy, Mail, MapPin, Wallet } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, Check, ChevronDown, ChevronRight, Copy, Mail, MapPin, Wallet } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { getJob, getSetup, type Job, type Status } from '@/lib/api'
 import { applySite, draftOf, getPlatforms, mailto } from '@/lib/jobApi'
-import { GRADES, STAGES, grade, isOpen, km, pay, payUndisclosed, postingUrl, reasons, registerUrl, sourceName, stageName, steps, type Step } from '@/lib/jobs'
+import { GRADES, STAGES, grade, isOpen, rateButton, km, pay, payUndisclosed, postingUrl, reasons, registerUrl, sourceName, stageName, steps, type Step } from '@/lib/jobs'
 import { locale } from '@/lib/i18n'
 import { N_ } from '@/lib/n'
+import { ApplyConfirm, ApplyFilling, ApplySent } from '@/lib/gen/jobs'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -144,6 +145,7 @@ function Reasons({ job, a }: { job: Job; a: JobActions }) {
   const { t } = useTranslation()
   const list = reasons(job)
   const breakers = job.dealbreakers ?? []
+  const rate = rateButton(job, a.askAI.isPending)
   return (
     <div className="space-y-4">
       {breakers.length > 0 && (
@@ -168,10 +170,10 @@ function Reasons({ job, a }: { job: Job; a: JobActions }) {
       <Button
         variant="quiet"
         className="h-9"
-        disabled={a.askAI.isPending || job.score_status === 'pending'}
+        disabled={rate.disabled}
         onClick={() => a.askAI.mutate({ kind: 'rate' })}
       >
-        {job.score_status === 'scored' ? t('Rate it again') : t('Rate it now')}
+        {t(rate.label)}
       </Button>
     </div>
   )
@@ -288,13 +290,12 @@ function Timeline({ job }: { job: Job }) {
 function GradeCard({ job }: { job: Job }) {
   const { t } = useTranslation()
   const g = grade(job)
-  const pending = job.score_status === 'pending'
   return (
     <div className="flex items-center gap-4 rounded-xl bg-muted/70 p-4">
       <GradeBadge job={job} size="lg" />
       <div>
-        <div className="text-xl font-semibold">{pending ? t('Rating…') : t(GRADES[g].label)}</div>
-        {g === '?' && !pending && (
+        <div className="text-xl font-semibold">{t(GRADES[g].label)}</div>
+        {g === '?' && (
           <div className="text-muted-foreground">{t('Fill in your profile and braveduck rates jobs for you.')}</div>
         )}
       </div>
@@ -336,7 +337,7 @@ function MainAction({ job, a, onMove }: { job: Job; a: JobActions; onMove: Move 
   const url = postingUrl(job)
   const site = url ? applySite(job, platforms.data ?? []) : undefined
 
-  if (job.apply_state === 'confirm') {
+  if (job.apply_state === ApplyConfirm) {
     return (
       <div className="space-y-2 text-center">
         <p className="text-lg font-semibold">
@@ -354,7 +355,7 @@ function MainAction({ job, a, onMove }: { job: Job; a: JobActions; onMove: Move 
     )
   }
   if (isOpen(job)) {
-    if (job.apply_state === 'filling') {
+    if (job.apply_state === ApplyFilling) {
       return (
         <Button size="xl" className="w-full" disabled>
           {t('Applying in the {site} window…', { site: site?.name ?? '' })}
@@ -474,7 +475,7 @@ function Detail({ job, phone, onBack, onMove, onDeleted }: {
   const found = new Date(job.saved_at || job.created_at)
   const status = [
     TOPCV[job.topcv_status] ? t(TOPCV[job.topcv_status]) : '',
-    job.apply_state === 'sent' ? t('Application sent') : '',
+    job.apply_state === ApplySent ? t('Application sent') : '',
   ].filter(Boolean)
   return (
     <section
@@ -528,12 +529,6 @@ function Detail({ job, phone, onBack, onMove, onDeleted }: {
             </Collapsible>
           </>
         )}
-        {job.score_status === 'failed' && (
-          <p className="flex items-center gap-2 text-warning-strong">
-            <CircleAlert className="size-4" />
-            {t("Couldn't rate this job. braveduck tries again later.")}
-          </p>
-        )}
         </Group>
         <Group title={t('Your part')}>
           <Notes job={job} a={a} />
@@ -569,7 +564,7 @@ function Detail({ job, phone, onBack, onMove, onDeleted }: {
       <div className={cn('space-y-1 border-t bg-background px-5 py-3 md:px-8', phone && 'sticky bottom-0')}>
         <MainAction job={job} a={a} onMove={onMove} />
         <div className="flex items-center justify-between">
-          {job.status === 'saved' && job.apply_state !== 'confirm' ? (
+          {job.status === 'saved' && job.apply_state !== ApplyConfirm ? (
             <Button variant="quiet" className="h-10" onClick={() => onMove(job, 'closed', { next: true })}>
               {t('Not a fit, skip it')}
             </Button>

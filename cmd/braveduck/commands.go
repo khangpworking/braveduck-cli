@@ -330,7 +330,7 @@ func parseID(s string) (int64, error) {
 
 func scoreCell(j jobs.Job) string {
 	if !j.HasScore {
-		if j.ScoreStatus == "pending" {
+		if j.ScoreStatus == jobs.ScorePending {
 			return "·"
 		}
 		return "-"

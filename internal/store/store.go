@@ -317,7 +317,7 @@ func (s *Store) AddWithLimit(ctx context.Context, j jobs.Job, now time.Time, lim
 	}
 	j.UpdatedAt = ts
 	if j.Status == "" {
-		j.Status = "saved"
+		j.Status = jobs.StageSaved
 	}
 
 	ph := strings.TrimSuffix(strings.Repeat("?,", len(writeCols)), ",")
@@ -502,17 +502,6 @@ func (s *Store) Toggle(ctx context.Context, id int64, flag string, now time.Time
 	res, err := s.db.ExecContext(ctx,
 		fmt.Sprintf("UPDATE jobs SET %[1]s = 1 - %[1]s, updated_at = ? WHERE id = ?", flag),
 		now.UTC().Format(time.RFC3339), id)
-	if err != nil {
-		return err
-	}
-	return affectedOne(res)
-}
-
-// SetStatus moves a job to a new lane, stamping updated_at.
-func (s *Store) SetStatus(ctx context.Context, id int64, status string, now time.Time) error {
-	res, err := s.db.ExecContext(ctx,
-		"UPDATE jobs SET status = ?, updated_at = ? WHERE id = ?",
-		status, now.UTC().Format(time.RFC3339), id)
 	if err != nil {
 		return err
 	}

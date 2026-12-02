@@ -27,7 +27,7 @@ type Job struct {
 	URL      string `json:"url"`
 	Location string `json:"location"`
 
-	Status string `json:"status" tstype:"Status"` // saved / waiting / applied / interview / offer / closed
+	Status string `json:"status" tstype:"Status"` // one of Stages (states.go)
 	Pinned bool   `json:"pinned"`
 	Keep   bool   `json:"keep"`
 	Notes  string `json:"notes"`
@@ -44,7 +44,7 @@ type Job struct {
 	Score          float64                `json:"score"`
 	HasScore       bool                   `json:"-"` // distinguishes score 0 from "not scored"
 	ScoreLetter    string                 `json:"score_letter"`
-	ScoreStatus    string                 `json:"score_status"` // pending/scored/failed
+	ScoreStatus    string                 `json:"score_status"` // ScorePending or ScoreScored (states.go)
 	ScoreReasoning string                 `json:"score_reasoning"`
 	Ratings        map[string]ModelRating `json:"ratings,omitempty"`
 	Dealbreakers   []string               `json:"dealbreakers,omitempty"` // computed by the service (Dealbreakers), not stored
@@ -52,7 +52,7 @@ type Job struct {
 
 	// Apply pipeline.
 	ApplyMethod    string `json:"apply_method"` // email/platform
-	ApplyState     string `json:"apply_state"`  // queued/filling/cooldown/failed/applied
+	ApplyState     string `json:"apply_state"`  // ApplyNone/Filling/Confirm/Sent (states.go)
 	ApplyNextAt    string `json:"apply_next_at"`
 	ApplyDetail    string `json:"apply_detail"`
 	ApplyUpdatedAt string `json:"apply_updated_at"`

@@ -57,7 +57,7 @@ func (s *Service) UpdateCompanies(ctx context.Context, maxLookups int) (CompanyR
 	}
 	for _, j := range all {
 		key := company.Key(j.Company)
-		if j.CompanyActiveDate != "" || j.Status == "closed" || key == "" || groups[key] {
+		if j.CompanyActiveDate != "" || j.Status == jobs.StageClosed || key == "" || groups[key] {
 			continue
 		}
 		key = company.LookupKey(j.Company, j.Location)
