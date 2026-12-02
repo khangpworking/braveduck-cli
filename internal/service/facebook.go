@@ -125,6 +125,7 @@ func (s *Service) SetGroupStatus(ctx context.Context, key, name, visibility, not
 	if err := s.st.SetFBGroupStatus(ctx, key, name, visibility, note, s.now()); err != nil {
 		return false, err
 	}
+	// Every turn into private is told (R-CRW12), not only the first.
 	if g.Visibility != visibility && visibility == FBPrivate {
 		s.logEvent(ctx, "info", fmt.Sprintf("%s is a private group: only its members can see its posts, so paste the ones you want", nonEmpty(name, g.URL)))
 	}

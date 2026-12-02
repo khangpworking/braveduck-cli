@@ -87,3 +87,29 @@ func TestFBVisibilityUnionMatches(t *testing.T) {
 		}
 	}
 }
+
+// Each time a followed group turns private the activity feed says so, not
+// only the first time (R-CRW12, owner decision 2026-12-02); a repeated
+// private report is not a turn.
+func TestGroupPrivateNoticeEveryTurn(t *testing.T) {
+	s := newSvc(t)
+	ctx := context.Background()
+	if _, _, err := s.FollowGroup(ctx, "https://www.facebook.com/groups/vieclamdn/"); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []string{FBPrivate, FBPrivate, FBPublic, FBPrivate, FBUnavailable, FBPrivate} {
+		if _, err := s.SetGroupStatus(ctx, "vieclamdn", "Việc làm Đà Nẵng", v, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	evs, _ := s.Activity(ctx, 50)
+	n := 0
+	for _, e := range evs {
+		if strings.Contains(e.Message, "is a private group") {
+			n++
+		}
+	}
+	if n != 3 {
+		t.Fatalf("private notices = %d, want 3 (one per turn into private)", n)
+	}
+}
