@@ -22,13 +22,25 @@ import (
 // FBGroup is a followed group, as the board shows it.
 type FBGroup = store.FBGroup
 
-// Group visibility, as the scanner reports it.
+// Group visibility, as the scanner reports it. A followed group starts in
+// FBChecking (the column's default) and leaves it on the first report;
+// SetGroupStatus is the one writer after that. The board's union type
+// (store.FBGroup's tstype) is tied to FBVisibilities by a test.
 const (
 	FBChecking    = "checking"
 	FBPublic      = "public"
 	FBPrivate     = "private"
 	FBUnavailable = "unavailable" // gone, renamed, or the scanner couldn't read it
 )
+
+// FBVisibilities are every visibility, FBChecking first.
+var FBVisibilities = []string{FBChecking, FBPublic, FBPrivate, FBUnavailable}
+
+// fbReported reports whether v is a visibility the scanner may report
+// (anything but FBChecking).
+func fbReported(v string) bool {
+	return v == FBPublic || v == FBPrivate || v == FBUnavailable
+}
 
 // MaxFBGroups caps the groups one board follows (every group is a scan).
 const MaxFBGroups = 30
@@ -97,9 +109,7 @@ func (s *Service) UnfollowGroup(ctx context.Context, key string) error {
 // SetGroupStatus records what the scanner found about a followed group.
 // updated is false when this board doesn't follow it.
 func (s *Service) SetGroupStatus(ctx context.Context, key, name, visibility, note string) (updated bool, err error) {
-	switch visibility {
-	case FBPublic, FBPrivate, FBUnavailable:
-	default:
+	if !fbReported(visibility) {
 		return false, fmt.Errorf("%w: visibility %q", ErrInvalid, visibility)
 	}
 	g, ok, err := s.st.FBGroup(ctx, key)
