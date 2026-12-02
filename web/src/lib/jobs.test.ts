@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import type { Job, TodayGroup } from './api'
-import { dealbreakerText, matches, payTop, postingUrl, pay, registerUrl, payUndisclosed, shortCompany, sortJobs, steps, todayEntries } from './jobs'
+import * as gen from './gen/jobs'
+import { STAGES, dealbreakerText, grade, matches, rateButton, payTop, postingUrl, pay, registerUrl, payUndisclosed, shortCompany, sortJobs, steps, todayEntries } from './jobs'
 
 const job = (over: Partial<Job>): Job =>
   ({
@@ -108,4 +109,16 @@ test("only the business register's own pages become a company link", () => {
   expect(registerUrl(job({ company_info_url: 'javascript:alert(1)' }))).toBe('')
   expect(registerUrl(job({ company_info_url: '' }))).toBe('')
   expect(dealbreakerText('Cty ngừng hoạt động')).toEqual(['Company has stopped operating'])
+})
+
+test('a job waiting for a rater can be rated: pending is at rest, not in flight', () => {
+  const waiting = job({ score_status: 'pending' })
+  expect(grade(waiting)).toBe('?')
+  expect(rateButton(waiting, false)).toEqual({ label: 'Rate it now', disabled: false })
+  expect(rateButton(waiting, true)).toEqual({ label: 'Rating…', disabled: true })
+  expect(rateButton(job({ score_status: 'scored', score_letter: 'B' }), false)).toEqual({ label: 'Rate it again', disabled: false })
+})
+
+test('the lane list is the server\'s, in order', () => {
+  expect(STAGES.map(s => s.id)).toEqual([gen.StageSaved, gen.StageWaiting, gen.StageApplied, gen.StageInterview, gen.StageOffer, gen.StageClosed])
 })

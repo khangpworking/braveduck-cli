@@ -1,6 +1,7 @@
 // How jobs read on the board: stage names, grades, pay, distance, and what to
 // do today. Pure functions over the API's Job, so they're easy to test.
 import type { Job, Status, TodayGroup } from './api'
+import { ScoreScored } from './gen/jobs'
 import { N_ } from './n'
 
 export const STAGES: { id: Status; name: string }[] = [
@@ -29,8 +30,18 @@ export const GRADES: Record<Grade, { label: string; tone: string }> = {
 }
 
 export function grade(j: Job): Grade {
-  if (j.score_status !== 'scored') return '?'
+  if (j.score_status !== ScoreScored) return '?'
   return (['A', 'B', 'C', 'D', 'F'] as const).find(g => g === j.score_letter) ?? '?'
+}
+
+/**
+ * The Rate button. It works on every job, rated or not: a job waiting for a
+ * rater (score_status "pending", every new job) is at rest, nothing runs on
+ * the server. Only a rating request from this page makes it "Rating…".
+ */
+export function rateButton(j: Job, rating: boolean): { label: string; disabled: boolean } {
+  if (rating) return { label: N_('Rating…'), disabled: true }
+  return { label: j.score_status === ScoreScored ? N_('Rate it again') : N_('Rate it now'), disabled: false }
 }
 
 /** The rater's reasons: a few points separated by " • ". */
@@ -115,7 +126,7 @@ export function sortJobs(list: Job[], key: SortKey = 'fit') {
   const time = (j: Job) => Date.parse(j.saved_at || j.created_at) || 0
   const last = (v: number | null, desc = false) => (v === null ? Infinity : desc ? -v : v)
   const by: Record<SortKey, (j: Job) => number> = {
-    fit: j => (j.score_status === 'scored' ? -Number(j.score) : Infinity),
+    fit: j => (j.score_status === ScoreScored ? -Number(j.score) : Infinity),
     newest: j => -time(j),
     pay: j => last(payTop(j.salary), true),
     near: j => last(km(j)),

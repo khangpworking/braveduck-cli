@@ -3,13 +3,14 @@
 // old board's keys; jobs already rated when it's switched on don't notify.
 import type { Job } from './api'
 import { isOpen } from './jobs'
+import { ScoreScored } from './gen/jobs'
 
 export const NOTIFY_KEY = 'notify_matches'
 export const NOTIFIED_KEY = 'notified_match_ids'
 
 /** Rated A or B, and not applied for yet. */
 export const greatMatches = (jobs: Job[]) =>
-  jobs.filter(j => j.score_status === 'scored' && (j.score_letter === 'A' || j.score_letter === 'B') && isOpen(j))
+  jobs.filter(j => j.score_status === ScoreScored && (j.score_letter === 'A' || j.score_letter === 'B') && isOpen(j))
 
 /** The great matches not notified yet, best first. */
 export const freshMatches = (jobs: Job[], seen: Set<number>) =>
