@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest'
 import type { Job, Setup } from './api'
 import { activityLine, activityText } from './activity'
 import { formatAmount, parseAmount, withAmount, withDefaults } from './money'
-import { freshMatches, greatMatches } from './notify'
+import { freshMatches, greatMatches, seenAfter } from './notify'
 import { ago, checkSummary, everyLabel, intervalOptions, sourceState, type SourceSchedule } from './schedule'
 import { addTags, mentionCount, unpicked } from './tags'
 import { fileName, stepsLeft } from './windows'
@@ -121,13 +121,16 @@ describe('get started', () => {
   const base: Setup = { cv: false, about_me: false, wants: false, search_queries: 0, location: false, topcv: false, done: false }
   test('only the steps left, in order', () => {
     expect(stepsLeft(base).map(s => s.window)).toEqual(['cv', 'profile', 'keywords'])
-    expect(stepsLeft({ ...base, cv: true, search_queries: 2 }).map(s => s.key)).toEqual(['wants'])
+    expect(stepsLeft({ ...base, cv: true, about_me: true, search_queries: 2 }).map(s => s.key)).toEqual(['wants']) // an upload fills About me
   })
   test('an About me written by hand counts as the CV', () => {
     expect(stepsLeft({ ...base, about_me: true }).map(s => s.key)).toEqual(['wants', 'search_queries'])
   })
   test('nothing once done', () => {
     expect(stepsLeft({ ...base, done: true })).toEqual([])
+  })
+  test('a CV on file with an empty About me still leaves a step, as the server says not done (R-DOC03)', () => {
+    expect(stepsLeft({ ...base, cv: true, wants: true, search_queries: 2 }).map(st => st.key)).toEqual(['cv'])
   })
 })
 
@@ -146,6 +149,11 @@ describe('great matches', () => {
     const jobs = [job(1, 'B', 4.0), job(2, 'A', 4.8), job(3, 'C', 3.0), job(4, 'A', 4.9, 'applied'), job(5, 'A', 4.5, 'waiting')]
     expect(greatMatches(jobs).map(j => j.id)).toEqual([1, 2, 5])
     expect(freshMatches(jobs, new Set([2])).map(j => j.id)).toEqual([5, 1])
+  })
+  test('a match notified once never notifies again, even after leaving the list and coming back (R-WEB09)', () => {
+    const seen = new Set(seenAfter(new Set(), [job(1, 'A', 4.8), job(2, 'B', 4.1)]))
+    const later = new Set(seenAfter(seen, [job(2, 'B', 4.1)])) // job 1 moved to Applied
+    expect(freshMatches([job(1, 'A', 4.8), job(2, 'B', 4.1)], later)).toEqual([]) // and back
   })
 })
 

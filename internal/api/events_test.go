@@ -94,3 +94,38 @@ func TestEventsNeedToken(t *testing.T) {
 		t.Fatalf("query token on /api/jobs = %d, want 401", resp.StatusCode)
 	}
 }
+
+// A watcher that ends by itself (the database went away) ends every board's
+// stream, so each board reconnects and a new watcher starts, instead of
+// boards waiting on a hub that will never send again.
+func TestHubEndsStreamsWhenWatcherStops(t *testing.T) {
+	src := make(chan struct{})
+	starts := 0
+	h := &hub{subs: map[chan struct{}]struct{}{}, watch: func(context.Context, time.Duration) (<-chan struct{}, error) {
+		starts++
+		return src, nil
+	}}
+	ch, unsubscribe, err := h.subscribe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unsubscribe()
+	close(src) // the watcher's connection failed
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case _, ok := <-ch:
+			if !ok {
+				src = make(chan struct{})
+				if _, again, err := h.subscribe(); err != nil || starts != 2 {
+					t.Fatalf("reconnect: %v, %d watchers started", err, starts)
+				} else {
+					again()
+				}
+				return
+			}
+		case <-deadline:
+			t.Fatal("the stream stayed open after its watcher stopped")
+		}
+	}
+}

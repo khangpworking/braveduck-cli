@@ -45,10 +45,14 @@ const STEPS: Step[] = [
   { key: 'search_queries', title: N_('Add search terms'), window: 'keywords' },
 ]
 
-/** The Get started steps still to do; an "About me" written by hand counts as the CV. */
+/**
+ * The Get started steps still to do, by the server's rule (R-DOC03): the CV
+ * step is done once "About me" is filled (an upload fills it; so does
+ * writing it by hand). Never empty while the server says not done.
+ */
 export function stepsLeft(s: Setup): Step[] {
   if (s.done) return []
-  const done = { cv: s.cv || s.about_me, wants: s.wants, search_queries: s.search_queries > 0 }
+  const done = { cv: s.about_me, wants: s.wants, search_queries: s.search_queries > 0 }
   return STEPS.filter(st => !done[st.key])
 }
 
