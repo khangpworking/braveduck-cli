@@ -11,12 +11,17 @@ import (
 // every lane move gets, whoever makes it (the board, the CLI, MCP, the TopCV
 // sync, a sent email draft, a confirmed apply):
 //
-//   - Saved or Waiting to Applied starts the no-answer clock (R-PIP03): the
-//     applied date is appliedOn (YYYY-MM-DD) when known, else today, unless
-//     the job already has one.
-//   - Applying again (Saved or Waiting to Applied) drops a follow-up
-//     recorded for an earlier application, so Today counts from the
-//     applied date again (R-PIP07, R-PIP08).
+//   - Saved, Waiting or Closed to Applied starts the no-answer clock
+//     (R-PIP03): the applied date is appliedOn (YYYY-MM-DD) when known, else
+//     today. From Saved or Waiting an applied date the job already has is
+//     kept; from Closed it is a new application, so the countdown starts
+//     again (owner decision 2026-12-02). The posting's deadline is set aside
+//     while the applied date holds expires_at.
+//   - Leaving Applied (or Interview, Offer) for Saved, Waiting or Closed
+//     puts that deadline back (owner decision 2026-12-02), so a mistaken
+//     move or an Undo doesn't lose the posting's closing date.
+//   - Applying again drops a follow-up recorded for an earlier application,
+//     so Today counts from the applied date again (R-PIP07, R-PIP08).
 //   - A job the sweep closed that moves out of Closed is kept (R-PIP05), so
 //     the next sweep doesn't close it again, unless the same edit sets keep.
 //
@@ -27,15 +32,26 @@ func (s *Service) lanePatch(before jobs.Job, to, appliedOn string, p Patch) Patc
 		keep := true
 		p.Keep = &keep
 	}
+	applying := to == jobs.StageApplied && (jobs.IsOpen(before.Status) || before.Status == jobs.StageClosed)
+	hasApplied := jobs.ParseExpiry(before.ExpiresAt).Kind == jobs.KindApplied
 	given := p.ExpiresAt != nil && jobs.ParseExpiry(*p.ExpiresAt).Kind == jobs.KindApplied // the same edit names the date
-	if to == jobs.StageApplied && jobs.IsOpen(before.Status) && !given && jobs.ParseExpiry(before.ExpiresAt).Kind != jobs.KindApplied {
+	if applying && !given && (before.Status == jobs.StageClosed || !hasApplied) {
 		if appliedOn == "" {
 			appliedOn = s.now().Format("2006-01-02")
 		}
 		anchor := jobs.AppliedPrefix + appliedOn
 		p.ExpiresAt = &anchor
 	}
-	if to == jobs.StageApplied && jobs.IsOpen(before.Status) && before.FollowupSentAt != "" {
+	if applying && !hasApplied && p.ExpiresAt != nil && p.DeadlineBeforeApplied == nil {
+		deadline := before.ExpiresAt
+		p.DeadlineBeforeApplied = &deadline
+	}
+	leaving := (jobs.IsOpen(to) || to == jobs.StageClosed) && !jobs.IsOpen(before.Status) && to != before.Status
+	if leaving && hasApplied && p.ExpiresAt == nil {
+		deadline, none := before.DeadlineBeforeApplied, ""
+		p.ExpiresAt, p.DeadlineBeforeApplied = &deadline, &none
+	}
+	if applying && before.FollowupSentAt != "" {
 		none := ""
 		p.FollowupSentAt = &none
 	}

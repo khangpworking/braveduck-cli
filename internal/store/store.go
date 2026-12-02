@@ -117,6 +117,9 @@ var migrations = []string{
 	// told apart by ward, and a workplace in another province is a branch.
 	`DELETE FROM company_cache WHERE found = 0;
 	 UPDATE jobs SET company_active_date = NULL, company_masothue_url = NULL WHERE company_active_date = 'not_found';`,
+	// 15: the posting's deadline (an expires_at value) set aside while the
+	// job is in Applied, so moving it back or undoing the move restores it.
+	`ALTER TABLE jobs ADD COLUMN deadline_before_applied TEXT;`,
 }
 
 // Open opens (creating if needed) the database at path and migrates it to the
@@ -201,7 +204,7 @@ const selectCols = `
   COALESCE(cv_path,''), COALESCE(cv_status,''), cv_version, COALESCE(cv_generated_at,''),
   COALESCE(draft_email,''), COALESCE(draft_status,''), COALESCE(draft_status_at,''),
   COALESCE(draft_notes,''), COALESCE(contact_email,''),
-  COALESCE(expires_at,''), COALESCE(followup_sent_at,''), saved_at, created_at, updated_at,
+  COALESCE(expires_at,''), COALESCE(deadline_before_applied,''), COALESCE(followup_sent_at,''), saved_at, created_at, updated_at,
   COALESCE(topcv_status,''), COALESCE(vnw_status,''),
   COALESCE(company_active_date,''), company_distance_km, COALESCE(company_geo_status,''),
   COALESCE(company_masothue_url,''), COALESCE(company_masothue_name,''),
@@ -223,7 +226,7 @@ func scanJob(sc interface{ Scan(...any) error }) (jobs.Job, error) {
 		&j.CVPath, &j.CVStatus, &cvVer, &j.CVGeneratedAt,
 		&j.DraftEmail, &j.DraftStatus, &j.DraftStatusAt,
 		&j.DraftNotes, &j.ContactEmail,
-		&j.ExpiresAt, &j.FollowupSentAt, &j.SavedAt, &j.CreatedAt, &j.UpdatedAt,
+		&j.ExpiresAt, &j.DeadlineBeforeApplied, &j.FollowupSentAt, &j.SavedAt, &j.CreatedAt, &j.UpdatedAt,
 		&j.TopcvStatus, &j.VnwStatus,
 		&j.CompanyActiveDate, &dist, &j.CompanyGeoStatus,
 		&j.CompanyInfoURL, &j.CompanyLegalName,
@@ -251,7 +254,7 @@ var writeCols = []string{
 	"apply_method", "apply_state", "apply_next_at", "apply_detail", "apply_updated_at",
 	"cv_path", "cv_status", "cv_version", "cv_generated_at",
 	"draft_email", "draft_status", "draft_status_at", "draft_notes", "contact_email",
-	"expires_at", "followup_sent_at", "saved_at", "created_at", "updated_at",
+	"expires_at", "deadline_before_applied", "followup_sent_at", "saved_at", "created_at", "updated_at",
 	"topcv_status", "vnw_status",
 	"company_active_date", "company_distance_km", "company_geo_status",
 	"company_masothue_url", "company_masothue_name",
@@ -273,7 +276,7 @@ func writeArgs(j jobs.Job) []any {
 		j.ApplyMethod, j.ApplyState, j.ApplyNextAt, j.ApplyDetail, j.ApplyUpdatedAt,
 		j.CVPath, j.CVStatus, j.CVVersion, j.CVGeneratedAt,
 		j.DraftEmail, j.DraftStatus, j.DraftStatusAt, j.DraftNotes, j.ContactEmail,
-		j.ExpiresAt, j.FollowupSentAt, j.SavedAt, j.CreatedAt, j.UpdatedAt,
+		j.ExpiresAt, j.DeadlineBeforeApplied, j.FollowupSentAt, j.SavedAt, j.CreatedAt, j.UpdatedAt,
 		j.TopcvStatus, j.VnwStatus,
 		j.CompanyActiveDate, nf(j.CompanyDistanceKM, j.HasDistance), j.CompanyGeoStatus,
 		j.CompanyInfoURL, j.CompanyLegalName,
@@ -451,6 +454,9 @@ type JobPatch struct {
 	Salary    *string
 	Location  *string
 	ExpiresAt *string // the expires_at grammar (jobs.ParseExpiry); set by the service, not the board
+	// DeadlineBeforeApplied is the expires_at value a job had before it moved
+	// to Applied; set by the service.
+	DeadlineBeforeApplied *string
 	// FollowupSentAt is when the user last asked the company for an answer
 	// (RFC 3339); set by the service.
 	FollowupSentAt *string
@@ -479,7 +485,7 @@ func (s *Store) Patch(ctx context.Context, id int64, p JobPatch, now time.Time) 
 	}
 	for col, v := range map[string]*string{
 		"notes": p.Notes, "title": p.Title, "company": p.Company, "salary": p.Salary, "location": p.Location,
-		"expires_at": p.ExpiresAt, "followup_sent_at": p.FollowupSentAt,
+		"expires_at": p.ExpiresAt, "deadline_before_applied": p.DeadlineBeforeApplied, "followup_sent_at": p.FollowupSentAt,
 	} {
 		if v != nil {
 			set, args = append(set, col+" = ?"), append(args, *v)
