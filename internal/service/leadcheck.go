@@ -135,7 +135,7 @@ type LeadResult struct {
 func (s *Service) LeadPreview(ctx context.Context) ([]LeadResult, error) {
 	var out []LeadResult
 	for _, src := range s.LeadCheckSources(ctx) {
-		list, err := s.st.List(ctx, ListFilter{Source: src, Status: "saved"})
+		list, err := s.st.List(ctx, ListFilter{Source: src, Status: jobs.StageSaved})
 		if err != nil {
 			return out, err
 		}
@@ -154,7 +154,7 @@ func (s *Service) LeadPreview(ctx context.Context) ([]LeadResult, error) {
 // sources that are still Saved, closing the ones Jev is sure aren't jobs.
 func (s *Service) LeadRecheck(ctx context.Context) (checked, closed int, err error) {
 	for _, src := range s.LeadCheckSources(ctx) {
-		list, err := s.st.List(ctx, ListFilter{Source: src, Status: "saved"})
+		list, err := s.st.List(ctx, ListFilter{Source: src, Status: jobs.StageSaved})
 		if err != nil {
 			return checked, closed, err
 		}
@@ -169,7 +169,7 @@ func (s *Service) LeadRecheck(ctx context.Context) (checked, closed int, err err
 			}
 			note := fmt.Sprintf("Jev: not a job offer (%.0f%% sure) — closed by lead re-check.", 100*v.Confidence)
 			notes := strings.TrimSpace(note + "\n" + j.Notes)
-			if _, err := s.UpdateJob(ctx, j.ID, Patch{Status: strPtr("closed"), Notes: &notes}); err == nil {
+			if _, err := s.UpdateJob(ctx, j.ID, Patch{Status: strPtr(jobs.StageClosed), Notes: &notes}); err == nil {
 				closed++
 			}
 		}

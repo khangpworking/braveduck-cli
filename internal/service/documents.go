@@ -200,10 +200,12 @@ func (s *Service) MarkDraftSent(ctx context.Context, id int64) (jobs.Job, error)
 	if err := s.st.SetDraft(ctx, id, j.DraftEmail, DraftSent, s.now()); err != nil {
 		return jobs.Job{}, notFound(err)
 	}
-	if j.Status == "saved" || j.Status == "waiting" {
-		_ = s.st.SetStatus(ctx, id, "applied", s.now())
+	if _, err := s.markApplied(ctx, j, ""); err != nil {
+		return jobs.Job{}, err
 	}
-	_ = s.st.SetApplyState(ctx, id, "sent", "email", s.now())
+	if err := s.setApplyState(ctx, id, jobs.ApplySent, "email"); err != nil {
+		return jobs.Job{}, err
+	}
 	s.logEvent(ctx, "moved", fmt.Sprintf("Application email sent for %q", j.Title))
 	return s.GetJob(ctx, id)
 }

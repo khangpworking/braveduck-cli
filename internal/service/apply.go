@@ -74,8 +74,14 @@ func (s *Service) PrepareApply(ctx context.Context, id int64) (ApplyPrep, error)
 	if err != nil {
 		return ApplyPrep{}, err
 	}
-	if j.TopcvStatus != "" || j.Status == "applied" || j.Status == "interview" || j.Status == "offer" {
+	if j.TopcvStatus != "" || jobs.IsPastApplying(j.Status) {
 		return ApplyPrep{}, fmt.Errorf("%w: you've already applied for this job (it's in %s)", ErrInvalid, j.Status)
+	}
+	switch s.applyStateOf(j) {
+	case jobs.ApplyFilling:
+		return ApplyPrep{}, fmt.Errorf("%w: an apply window is already open for this job — submit there or close it", ErrInvalid)
+	case jobs.ApplyConfirm:
+		return ApplyPrep{}, fmt.Errorf("%w: say first whether you submitted the last apply for this job", ErrInvalid)
 	}
 	if !s.platformConnected(ctx, site.ID) {
 		return ApplyPrep{}, fmt.Errorf("%w: log in to %s first — braveduck login %s", ErrInvalid, site.Name, site.ID)
@@ -153,9 +159,11 @@ func (s *Service) assistWith(ctx context.Context, id int64, prep ApplyPrep) (App
 		return ApplyResult{}, err
 	}
 	res := ApplyResult{ApplyPrep: prep}
-	_ = s.st.SetApplyState(ctx, id, "filling", "window open — submit on "+site.Name, s.now())
+	if err := s.setApplyState(ctx, id, jobs.ApplyFilling, "window open — submit on "+site.Name); err != nil {
+		return res, err
+	}
 	if err := openApplyWindow(ctx, s, site, prep.URL); err != nil && !errors.Is(err, browser.ErrWindowTimeout) {
-		_ = s.st.SetApplyState(ctx, id, "", "", s.now())
+		_ = s.setApplyState(ctx, id, jobs.ApplyNone, "")
 		return res, err
 	}
 
@@ -163,10 +171,11 @@ func (s *Service) assistWith(ctx context.Context, id int64, prep ApplyPrep) (App
 		// No history braveduck can read on this site: the user says.
 		res.Confirm = true
 		res.Message = fmt.Sprintf("Did you submit it on %s? Say so on the card.", site.Name)
-		_ = s.st.SetApplyState(ctx, id, "confirm", "did you submit it on "+site.Name+"?", s.now())
+		_ = s.setApplyState(ctx, id, jobs.ApplyConfirm, "did you submit it on "+site.Name+"?")
 		return res, nil
 	}
 	if _, err := s.SyncTopCV(ctx); err != nil {
+		_ = s.setApplyState(ctx, id, jobs.ApplyNone, "")
 		res.Message = "Couldn't check TopCV afterwards (" + err.Error() + "); run Sync applications later."
 		return res, nil
 	}
@@ -175,10 +184,14 @@ func (s *Service) assistWith(ctx context.Context, id int64, prep ApplyPrep) (App
 	j, _ := s.GetJob(ctx, id)
 	res.Submitted = j.TopcvStatus != ""
 	if res.Submitted {
+		_ = s.setApplyState(ctx, id, jobs.ApplySent, "applied on TopCV")
 		res.Message = "TopCV lists the application — moved to Applied."
+		if j.Status != jobs.StageApplied {
+			res.Message = fmt.Sprintf("TopCV lists the application (the job stays in %s).", j.Status)
+		}
 		s.logEvent(ctx, "moved", fmt.Sprintf("Applied on TopCV: %q", j.Title))
 	} else {
-		_ = s.st.SetApplyState(ctx, id, "", "", s.now())
+		_ = s.setApplyState(ctx, id, jobs.ApplyNone, "")
 		res.Message = "TopCV doesn't list this application, so nothing changed. Try again when you're ready."
 	}
 	return res, nil
@@ -186,24 +199,33 @@ func (s *Service) assistWith(ctx context.Context, id int64, prep ApplyPrep) (App
 
 // ConfirmApplied records the user's answer after applying on a site
 // braveduck can't check: submitted moves the job to Applied (starting the
-// no-answer clock); not submitted just clears the question.
+// no-answer clock); not submitted just clears an open question (a recorded
+// application stays). A job already in Interview or Offer stays there.
 func (s *Service) ConfirmApplied(ctx context.Context, id int64, submitted bool) (jobs.Job, error) {
 	j, err := s.GetJob(ctx, id)
 	if err != nil {
 		return j, err
 	}
 	if !submitted {
-		_ = s.st.SetApplyState(ctx, id, "", "", s.now())
+		if jobs.ApplyMoveOK(j.ApplyState, jobs.ApplyNone) {
+			if err := s.setApplyState(ctx, id, jobs.ApplyNone, ""); err != nil {
+				return jobs.Job{}, err
+			}
+		}
 		return s.GetJob(ctx, id)
 	}
 	site := "the site"
 	if p, err := s.applySite(j); err == nil {
 		site = p.Name
 	}
-	if _, err := s.SetStatus(ctx, id, "applied"); err != nil {
+	if !jobs.IsPastApplying(j.Status) {
+		if _, err := s.SetStatus(ctx, id, jobs.StageApplied); err != nil {
+			return jobs.Job{}, err
+		}
+	}
+	if err := s.setApplyState(ctx, id, jobs.ApplySent, "applied on "+site+" (you confirmed)"); err != nil {
 		return jobs.Job{}, err
 	}
-	_ = s.st.SetApplyState(ctx, id, "sent", "applied on "+site+" (you confirmed)", s.now())
 	s.logEvent(ctx, "moved", fmt.Sprintf("Applied on %s: %q", site, j.Title))
 	return s.GetJob(ctx, id)
 }
@@ -282,4 +304,51 @@ func (s *Service) StartAssistApply(id int64) (ApplyPrep, error) {
 		}
 	}()
 	return prep, nil
+}
+
+// applyWindowMax is how long an apply window stays open at most; an apply
+// still "filling" applyStaleAfter after it started was cut off (the board
+// restarted, the process died) and is cleared.
+const (
+	applyWindowMax  = 20 * time.Minute
+	applyStaleAfter = applyWindowMax + 5*time.Minute
+)
+
+// setApplyState is the one writer of jobs.apply_state: it refuses a change
+// jobs.ApplyMoveOK doesn't allow (rewriting the same state is fine).
+func (s *Service) setApplyState(ctx context.Context, id int64, to, detail string) error {
+	j, err := s.GetJob(ctx, id)
+	if err != nil {
+		return err
+	}
+	from := s.applyStateOf(j)
+	if from != to && !jobs.ApplyMoveOK(from, to) {
+		return fmt.Errorf("%w: this job's apply can't go from %q to %q", ErrInvalid, from, to)
+	}
+	return notFound(s.st.SetApplyState(ctx, id, to, detail, s.now()))
+}
+
+// applyStateOf is j's apply state, with a "filling" whose window can't still
+// be open read as nothing going on.
+func (s *Service) applyStateOf(j jobs.Job) string {
+	if j.ApplyState == jobs.ApplyFilling && applyStale(j, s.now()) {
+		return jobs.ApplyNone
+	}
+	return j.ApplyState
+}
+
+// applyStale reports whether j's apply started more than applyStaleAfter ago.
+func applyStale(j jobs.Job, now time.Time) bool {
+	at, err := time.Parse(time.RFC3339, j.ApplyUpdatedAt)
+	return err != nil || now.Sub(at) > applyStaleAfter
+}
+
+// clearStaleApplies clears every apply left "filling" after its window must
+// have closed (recovery after a restart; the sweep runs it).
+func (s *Service) clearStaleApplies(ctx context.Context, all []jobs.Job) {
+	for _, j := range all {
+		if j.ApplyState == jobs.ApplyFilling && applyStale(j, s.now()) {
+			_ = s.st.SetApplyState(ctx, j.ID, jobs.ApplyNone, "", s.now())
+		}
+	}
 }

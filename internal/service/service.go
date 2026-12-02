@@ -36,8 +36,8 @@ var (
 	ErrDuplicate = store.ErrDuplicateURL
 )
 
-// Stages are the board's lanes, in order.
-var Stages = []string{"saved", "waiting", "applied", "interview", "offer", "closed"}
+// Stages are the board's lanes, in order (declared in core/jobs).
+var Stages = jobs.Stages
 
 // Service wraps the store with the business rules.
 type Service struct {
@@ -96,10 +96,14 @@ func (s *Service) ListJobs(ctx context.Context, f ListFilter) ([]jobs.Job, error
 }
 
 // decorate fills the fields computed on read: dealbreakers and the expiry
-// clock, so every face shows the same ones.
+// clock, so every face shows the same ones. An apply window that can't still
+// be open reads as nothing going on, even before the sweep clears it.
 func decorate(j *jobs.Job, now time.Time, maxKM float64) {
 	j.Dealbreakers = jobs.Dealbreakers(*j, now, maxKM)
 	j.Clock = jobs.ClockOf(*j, now)
+	if j.ApplyState == jobs.ApplyFilling && applyStale(*j, now) {
+		j.ApplyState, j.ApplyDetail = jobs.ApplyNone, ""
+	}
 }
 
 // maxKM is the user's maximum commute, for the "too far" dealbreaker.
@@ -261,8 +265,8 @@ func (s *Service) addQuiet(ctx context.Context, j jobs.Job) (jobs.Job, error) {
 // save applies the rules every new job gets and stores it. leadCheck runs the
 // Jev lead check for the sources it's on for.
 func (s *Service) save(ctx context.Context, j jobs.Job, leadCheck bool) (jobs.Job, error) {
-	j.Status = "saved"
-	j.ScoreStatus = "pending" // queued for a rater
+	j.Status = jobs.StageSaved
+	j.ScoreStatus = jobs.ScorePending // waiting for a rater
 	if j.DiscoverySource == "" && j.URL != "" {
 		j.DiscoverySource = scrape.SourceFor(j.URL)
 	}
@@ -279,8 +283,7 @@ func (s *Service) save(ctx context.Context, j jobs.Job, leadCheck bool) (jobs.Jo
 	// job goes straight to Closed with the reason — kept, never dropped.
 	if leadCheck {
 		if note, notJob := s.leadCheck(ctx, j); notJob {
-			j.Status = "closed"
-			j.ScoreStatus = ""
+			j.Status = jobs.StageClosed
 			j.Notes = strings.TrimSpace(note + "\n" + j.Notes)
 		}
 	}
@@ -322,8 +325,8 @@ func (s *Service) UpdateJob(ctx context.Context, id int64, p Patch) (jobs.Job, e
 		*v = &t
 	}
 	if p.Status != nil {
-		st := strings.ToLower(strings.TrimSpace(*p.Status))
-		if !validStage(st) {
+		st := jobs.NormalizeStage(*p.Status)
+		if !jobs.ValidStage(st) {
 			return jobs.Job{}, fmt.Errorf("%w: unknown stage %q (%s)", ErrInvalid, *p.Status, strings.Join(Stages, "/"))
 		}
 		p.Status = &st
@@ -332,18 +335,8 @@ func (s *Service) UpdateJob(ctx context.Context, id int64, p Patch) (jobs.Job, e
 	if err != nil {
 		return jobs.Job{}, err
 	}
-	// Dragging a card the sweep closed back out keeps it: without that the
-	// next hourly sweep would close it again.
-	if p.Status != nil && *p.Status != "closed" && before.Status == "closed" && strings.Contains(before.Notes, sweptNote) {
-		keep := true
-		p.Keep = &keep
-	}
-	// Applying starts the no-answer clock (Today's follow-ups, the sweep),
-	// counted from today unless the job already has its applied date.
-	if p.Status != nil && *p.Status == "applied" && (before.Status == "saved" || before.Status == "waiting") &&
-		jobs.ParseExpiry(before.ExpiresAt).Kind != jobs.KindApplied {
-		anchor := jobs.AppliedPrefix + s.now().Format("2006-01-02")
-		p.ExpiresAt = &anchor
+	if p.Status != nil {
+		p = s.lanePatch(before, *p.Status, "", p)
 	}
 	if err := s.st.Patch(ctx, id, p, s.now()); err != nil {
 		return jobs.Job{}, notFound(err)
@@ -367,7 +360,7 @@ func (s *Service) MarkFollowedUp(ctx context.Context, id int64) (jobs.Job, error
 	if err != nil {
 		return jobs.Job{}, err
 	}
-	if j.Status != "applied" {
+	if j.Status != jobs.StageApplied {
 		return jobs.Job{}, fmt.Errorf("%w: only an application still waiting for an answer can be followed up", ErrInvalid)
 	}
 	at := s.now().UTC().Format(time.RFC3339)
@@ -573,15 +566,6 @@ func (s *Service) Activity(ctx context.Context, limit int) ([]store.Event, error
 }
 
 // --- helpers ---
-
-func validStage(s string) bool {
-	for _, st := range Stages {
-		if s == st {
-			return true
-		}
-	}
-	return false
-}
 
 // notFound maps the store's not-found to ErrNotFound; other errors pass.
 func notFound(err error) error {

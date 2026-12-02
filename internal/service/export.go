@@ -41,7 +41,7 @@ func (s *Service) ExportCSV(ctx context.Context, w io.Writer) error {
 
 func exportRow(j jobs.Job) []string {
 	score := ""
-	if j.ScoreStatus == "scored" {
+	if j.ScoreStatus == jobs.ScoreScored {
 		score = strconv.FormatFloat(j.Score, 'f', 1, 64)
 	}
 	return []string{strconv.FormatInt(j.ID, 10), j.Title, j.Company, j.Status, score, j.ScoreLetter, j.Salary,

@@ -105,7 +105,7 @@ func (s *Service) SyncTopCV(ctx context.Context) (SyncResult, error) {
 		detail := strings.TrimSpace(strings.TrimSpace(a.StatusText + " " + bracket(a.StatusTime)))
 		nj := jobs.Job{
 			Title: a.Title, Company: a.Company, URL: a.URL, DiscoverySource: "topcv",
-			TopcvStatus: status, ApplyMethod: "platform", ApplyState: "sent", ApplyDetail: detail,
+			TopcvStatus: status, ApplyMethod: "platform", ApplyState: jobs.ApplySent, ApplyDetail: detail,
 		}
 		j, onBoard := byTopcvID[a.JobID]
 		if !onBoard {
@@ -132,7 +132,7 @@ func (s *Service) SyncTopCV(ctx context.Context) (SyncResult, error) {
 				continue // e.g. the same URL was added meanwhile
 			}
 			board.add(saved)
-			if err := s.st.Patch(ctx, saved.ID, store.JobPatch{Status: strPtr("applied")}, s.now()); err == nil {
+			if _, err := s.markApplied(ctx, saved, a.AppliedDate()); err == nil {
 				res.Added++
 			}
 			continue
@@ -142,22 +142,10 @@ func (s *Service) SyncTopCV(ctx context.Context) (SyncResult, error) {
 				res.Updated++
 			}
 		}
-		if j.Status == "saved" || j.Status == "waiting" {
-			// Moving to Applied starts the no-answer clock, from the day
-			// TopCV says it was sent (else today).
-			applied := "applied"
-			p := store.JobPatch{Status: &applied}
-			if jobs.ParseExpiry(j.ExpiresAt).Kind != jobs.KindApplied {
-				d := a.AppliedDate()
-				if d == "" {
-					d = s.now().Format("2006-01-02")
-				}
-				anchor := jobs.AppliedPrefix + d
-				p.ExpiresAt = &anchor
-			}
-			if err := s.st.Patch(ctx, j.ID, p, s.now()); err == nil {
-				res.Moved++
-			}
+		// Moving to Applied starts the no-answer clock, from the day TopCV
+		// says it was sent (else today).
+		if moved, err := s.markApplied(ctx, j, a.AppliedDate()); err == nil && moved {
+			res.Moved++
 		}
 	}
 

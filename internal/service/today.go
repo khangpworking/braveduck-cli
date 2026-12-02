@@ -54,7 +54,7 @@ func todayGroups(all []jobs.Job, now time.Time) []TodayGroup {
 		}
 		return int(math.Round(t.Sub(today).Hours() / 24)), true // DST days aren't 24 h
 	}
-	open := func(j jobs.Job) bool { return j.Status == "saved" || j.Status == "waiting" }
+	open := func(j jobs.Job) bool { return jobs.IsOpen(j.Status) }
 
 	type ranked struct {
 		job jobs.Job
@@ -63,7 +63,7 @@ func todayGroups(all []jobs.Job, now time.Time) []TodayGroup {
 	}
 	var best, deadlines, followUps []ranked
 	for _, j := range all {
-		if open(j) && j.ScoreStatus == "scored" && (j.ScoreLetter == "A" || j.ScoreLetter == "B") {
+		if open(j) && j.ScoreStatus == jobs.ScoreScored && (j.ScoreLetter == "A" || j.ScoreLetter == "B") {
 			best = append(best, ranked{job: j, key: j.Score, why: fmt.Sprintf("%s · %.1f", j.ScoreLetter, j.Score)})
 		}
 		e := jobs.ParseExpiry(j.ExpiresAt)
@@ -72,7 +72,7 @@ func todayGroups(all []jobs.Job, now time.Time) []TodayGroup {
 			if d, ok := days(e.Date); ok && d >= 0 && d <= todayDeadlineDays {
 				deadlines = append(deadlines, ranked{job: j, key: -float64(d), why: closesIn(d)})
 			}
-		case e.Kind == jobs.KindApplied && j.Status == "applied":
+		case e.Kind == jobs.KindApplied && j.Status == jobs.StageApplied:
 			// Counted from the last time the user asked, if they have.
 			d, ok := days(e.Date)
 			why := "applied %d days ago"

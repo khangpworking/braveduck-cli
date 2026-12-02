@@ -32,6 +32,7 @@ func (s *Service) SweepExpired(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	s.clearStaleApplies(ctx, all)
 	now := s.now()
 	moved := 0
 	for _, j := range all {
@@ -60,11 +61,11 @@ func sweepNote(j jobs.Job, now time.Time) string {
 		return ""
 	}
 	switch j.Status {
-	case "saved", "waiting":
+	case jobs.StageSaved, jobs.StageWaiting:
 		if jobs.IsClearable(j.ExpiresAt, now) {
 			return fmt.Sprintf("%s the posting closed on %s.", sweptNote, jobs.ParseExpiry(j.ExpiresAt).Date)
 		}
-	case "applied":
+	case jobs.StageApplied:
 		if jobs.IsAppliedClearable(j.ExpiresAt, now) {
 			a := jobs.AppliedStateOf(j.ExpiresAt, now)
 			return fmt.Sprintf("%s no answer %d days after applying.", sweptNote, a.DaysSince)

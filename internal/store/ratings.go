@@ -70,9 +70,9 @@ func (s *Store) SaveRating(ctx context.Context, model string, v rating.Verdict, 
 	var res sql.Result
 	if ownsBadge {
 		res, err = tx.ExecContext(ctx,
-			`UPDATE jobs SET score = ?, score_letter = ?, score_status = 'scored',
+			`UPDATE jobs SET score = ?, score_letter = ?, score_status = ?,
 			   score_reasoning = ?, updated_at = ? WHERE id = ?`,
-			v.Score, v.Letter, v.Reasoning, ts, v.JobID)
+			v.Score, v.Letter, jobs.ScoreScored, v.Reasoning, ts, v.JobID)
 	} else {
 		// Challenger verdicts don't touch the badge, but still bump updated_at
 		// so the board refreshes.

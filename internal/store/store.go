@@ -317,7 +317,7 @@ func (s *Store) AddWithLimit(ctx context.Context, j jobs.Job, now time.Time, lim
 	}
 	j.UpdatedAt = ts
 	if j.Status == "" {
-		j.Status = "saved"
+		j.Status = jobs.StageSaved
 	}
 
 	ph := strings.TrimSuffix(strings.Repeat("?,", len(writeCols)), ",")

@@ -89,7 +89,7 @@ func (x *dupIndex) find(j jobs.Job) []jobs.Job {
 	for _, k := range dupKeys(j) {
 		byTitle := strings.HasPrefix(k, "title\x00")
 		for _, o := range x.keys[k] {
-			if byTitle && (strings.TrimSpace(j.URL) != "" && strings.TrimSpace(o.URL) != "" || o.Status == "closed") {
+			if byTitle && (strings.TrimSpace(j.URL) != "" && strings.TrimSpace(o.URL) != "" || o.Status == jobs.StageClosed) {
 				continue // two links are two listings; a closed job doesn't block a new one
 			}
 			if !seen[o.ID] {
