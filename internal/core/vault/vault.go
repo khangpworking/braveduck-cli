@@ -53,6 +53,11 @@ const (
 // gone and ask the user to log in again.
 var ErrDecrypt = errors.New("session can't be decrypted — log in again")
 
+// ErrKeychainNoAnswer means the OS keychain (password store) didn't answer
+// in time. braveduck stops rather than make a new key, which would lose every
+// saved job-site login (owner decision 2026-12-02).
+var ErrKeychainNoAnswer = errors.New("the password store (OS keychain) did not answer, so braveduck stopped instead of making a new lock key (that would undo your job-site logins). Try again; if this computer has no password store, set " + PassphraseEnv)
+
 // Vault seals and opens session blobs.
 type Vault struct {
 	aead   cipher.AEAD
@@ -76,7 +81,10 @@ func (realKeyring) Set(s, u, p string) error        { return keyring.Set(s, u, p
 //  2. An existing key file → that file. Sticky: once sessions are sealed under
 //     the file, a keychain appearing later doesn't orphan them.
 //  3. The OS keychain, when the machine has one (existing entry, or a new one).
-//  4. A new key file, 0600 in a 0700 dir — the realistic case on WSL/headless.
+//     A keychain that doesn't answer in time is ErrKeychainNoAnswer: never
+//     a silent new key.
+//  4. A new key file, 0600 in a 0700 dir, when the machine has no keychain
+//     (it says so at once) — the realistic case on WSL/headless.
 func Open(dir string) (*Vault, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
@@ -133,19 +141,22 @@ func loadKey(dir string) ([]byte, string, error) {
 		return nil, "", err
 	}
 
-	if key, ok := keychainKey(); ok {
+	key, ok, err := keychainKey()
+	if err != nil {
+		return nil, "", err
+	}
+	if ok {
 		return key, SourceKeychain, nil
 	}
 
-	key, err := readOrCreate(keyPath, keyLen)
+	key, err = readOrCreate(keyPath, keyLen)
 	return key, SourceKeyFile, err
 }
 
 // keychainKey returns the key from the OS keychain, creating it there if
 // absent. ok is false when there's no usable keychain. Calls are bounded: a
-// Linux session bus with no Secret Service can otherwise block for ~25s
-// waiting on service activation.
-func keychainKey() ([]byte, bool) {
+// keychain that doesn't answer within keyringTimeout is ErrKeychainNoAnswer.
+func keychainKey() ([]byte, bool, error) {
 	type result struct {
 		key []byte
 		ok  bool
@@ -180,9 +191,9 @@ func keychainKey() ([]byte, bool) {
 	}()
 	select {
 	case r := <-ch:
-		return r.key, r.ok
+		return r.key, r.ok, nil
 	case <-time.After(keyringTimeout):
-		return nil, false
+		return nil, false, ErrKeychainNoAnswer
 	}
 }
 

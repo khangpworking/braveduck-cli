@@ -31,11 +31,17 @@ A login SHALL finish when the user closes the window and MUST be cancelled after
 - **THEN** the second one is refused
 
 ### Requirement: R-SES04 Encryption at rest
-Sessions SHALL be encrypted with AES-256-GCM, a fresh nonce per write and the platform id bound to each blob, so a blob can't be moved to another site. The key SHALL come from, in order: `BRAVEDUCK_PASSPHRASE` (Argon2id, per-install salt), an existing key file in the data dir (kept even if a keychain appears later), the OS keychain, else a new owner-only key file. On a shared server each user's sessions SHALL use that user's own key file only.
+Sessions SHALL be encrypted with AES-256-GCM, a fresh nonce per write and the platform id bound to each blob, so a blob can't be moved to another site. The key SHALL come from, in order: `BRAVEDUCK_PASSPHRASE` (Argon2id, per-install salt), an existing key file in the data dir (kept even if a keychain appears later), the OS keychain, else (only when the machine has no keychain) a new owner-only key file. When the keychain does not answer within 3 seconds, braveduck MUST stop and say that the password store did not answer, and MUST NOT make a new key; the next use SHALL ask the keychain again. On a shared server each user's sessions SHALL use that user's own key file only.
+
+Owner decision, 2026-12-02 (Q19): "when the password store does not answer, stop and say so; never make a new lock key silently."
 
 #### Scenario: No keychain on WSL
 - **WHEN** braveduck first saves a session on a machine with no keychain and no passphrase set
 - **THEN** it creates a key file readable only by the user and uses it
+
+#### Scenario: Keychain does not answer
+- **WHEN** the machine's keychain does not answer within 3 seconds
+- **THEN** braveduck says the password store did not answer, no key file is made, and the next try asks the keychain again
 
 #### Scenario: Tampered blob
 - **WHEN** a stored session can't be opened with the key

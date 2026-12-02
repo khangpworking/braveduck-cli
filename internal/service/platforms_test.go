@@ -276,3 +276,26 @@ func TestAccountLabelFromAccountPage(t *testing.T) {
 		t.Fatalf("check didn't refresh the label: %q", st.Account)
 	}
 }
+
+// When the keychain didn't answer, the next use tries again instead of
+// keeping the error until a restart (owner decision 2026-12-02, Q19).
+func TestKeychainNoAnswerIsRetried(t *testing.T) {
+	s := newSvc(t)
+	s.SetDataDir(t.TempDir())
+	orig := openVault
+	t.Cleanup(func() { openVault = orig })
+	calls := 0
+	openVault = func(dir string) (*vault.Vault, error) {
+		calls++
+		if calls == 1 {
+			return nil, vault.ErrKeychainNoAnswer
+		}
+		return vault.OpenFile(dir)
+	}
+	if _, _, err := s.setup(); !errors.Is(err, vault.ErrKeychainNoAnswer) {
+		t.Fatalf("first setup = %v", err)
+	}
+	if _, v, err := s.setup(); err != nil || v == nil {
+		t.Fatalf("second setup = %v, %v: the silent keychain wasn't asked again", v, err)
+	}
+}
