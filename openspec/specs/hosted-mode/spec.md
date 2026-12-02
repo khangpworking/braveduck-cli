@@ -47,11 +47,11 @@ Before a request reaches a user's board, braveduck SHALL remove the proxy secret
 - **THEN** braveduck answers `{"status":"ok"}`
 
 ### Requirement: R-HST06 Agent keys
-On a shared server only, a user SHALL be able to make a key for their AI agent on their board, of the form `<user>:<random>`; braveduck MUST store only its SHA-256 hash and show the key once. A new key SHALL replace the old one, and removing it SHALL stop it working. `/mcp` SHALL skip the login service and accept only a valid agent key (401 otherwise). With `--login-users-file`, a key MUST stop working once its user is disabled or removed there.
+On a shared server only, a user SHALL be able to make a key for their AI agent on their board, of the form `<user>:<random>`; braveduck MUST store only its SHA-256 hash and show the key once. A new key SHALL replace the old one, and removing it SHALL stop it working. `/mcp` SHALL skip the login service and accept only a valid agent key (401 otherwise). With `--login-users-file`, a key MUST stop working once its user is disabled or removed there. The user's scheduled work (crawls, TopCV sync, automatic rating, the expiry sweep and backups) SHALL also pause while they are disabled or removed there, and resume once they are enabled again; a users file that can't be read pauses nobody.
 
 #### Scenario: Disabled user
 - **WHEN** the operator sets `disabled: true` for a user in the users file
-- **THEN** that user's agent key is refused at `/mcp`
+- **THEN** that user's agent key is refused at `/mcp` and their scheduled crawls, sweeps and backups pause
 
 #### Scenario: Key on a laptop
 - **WHEN** a user on their own computer asks for an agent key

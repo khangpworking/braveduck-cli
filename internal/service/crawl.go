@@ -404,9 +404,11 @@ func (s *Service) RunScheduler(ctx context.Context, tick time.Duration) {
 	defer t.Stop()
 	var lastSweep time.Time
 	for {
-		s.runDue(ctx)
-		s.sweepIfDue(ctx, &lastSweep)
-		s.backupIfDue(ctx)
+		if s.paused == nil || !s.paused() {
+			s.runDue(ctx)
+			s.sweepIfDue(ctx, &lastSweep)
+			s.backupIfDue(ctx)
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -414,6 +416,11 @@ func (s *Service) RunScheduler(ctx context.Context, tick time.Duration) {
 		}
 	}
 }
+
+// SetSchedulerPaused makes RunScheduler skip its work on every tick where
+// paused() is true (on a shared server: the user is disabled at the login
+// service). nil never pauses.
+func (s *Service) SetSchedulerPaused(paused func() bool) { s.paused = paused }
 
 func (s *Service) runDue(ctx context.Context) {
 	scheds, err := s.CrawlSchedules(ctx)

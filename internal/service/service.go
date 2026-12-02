@@ -58,6 +58,7 @@ type Service struct {
 	coRunning   atomic.Bool    // an UpdateCompanies pass is running
 	jevMu       sync.Mutex     // makes checking and counting a Jev call one step
 	syncTurn    chan struct{}  // one TopCV sync at a time (takeSyncTurn)
+	paused      func() bool    // see SetSchedulerPaused
 
 	// fetch extracts a JobPosting from a listing URL; swapped in tests so they
 	// never touch the network.

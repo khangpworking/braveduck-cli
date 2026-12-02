@@ -64,3 +64,15 @@ func readLoginUsers(path string) (map[string]bool, error) {
 	}
 	return active, nil
 }
+
+// disabled reports whether the users file, read successfully, says name may
+// not log in (disabled or removed). An unreadable file says nothing, so a
+// file being rewritten never pauses every user's scheduled work.
+func (u *loginUsers) disabled(name string) bool {
+	if u.allowed(name) {
+		return false
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.active != nil
+}
