@@ -19,9 +19,11 @@ var watchEvery = time.Second
 var keepAliveEvery = 25 * time.Second
 
 // hub fans one store watcher out to every connected board. The watcher runs
-// only while at least one board is listening.
+// only while at least one board is listening. If it stops by itself (the
+// database went away), every board's stream ends with it: the boards
+// reconnect, and the first one starts a new watcher.
 type hub struct {
-	st *store.Store
+	watch func(context.Context, time.Duration) (<-chan struct{}, error) // the store's Watch
 
 	mu     sync.Mutex
 	subs   map[chan struct{}]struct{}
@@ -29,7 +31,7 @@ type hub struct {
 }
 
 func newHub(st *store.Store) *hub {
-	return &hub{st: st, subs: map[chan struct{}]struct{}{}}
+	return &hub{watch: st.Watch, subs: map[chan struct{}]struct{}{}}
 }
 
 // subscribe returns a channel that receives a value after each DB change, and
@@ -39,13 +41,13 @@ func (h *hub) subscribe() (<-chan struct{}, func(), error) {
 	defer h.mu.Unlock()
 	if len(h.subs) == 0 {
 		ctx, cancel := context.WithCancel(context.Background())
-		src, err := h.st.Watch(ctx, watchEvery)
+		src, err := h.watch(ctx, watchEvery)
 		if err != nil {
 			cancel()
 			return nil, nil, err
 		}
 		h.cancel = cancel
-		go h.fan(src)
+		go h.fan(ctx, src)
 	}
 	ch := make(chan struct{}, 1)
 	h.subs[ch] = struct{}{}
@@ -60,7 +62,7 @@ func (h *hub) subscribe() (<-chan struct{}, func(), error) {
 	}, nil
 }
 
-func (h *hub) fan(src <-chan struct{}) {
+func (h *hub) fan(ctx context.Context, src <-chan struct{}) {
 	for range src {
 		h.mu.Lock()
 		for ch := range h.subs {
@@ -71,6 +73,18 @@ func (h *hub) fan(src <-chan struct{}) {
 		}
 		h.mu.Unlock()
 	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if ctx.Err() != nil {
+		return // stopped on purpose: the last board left
+	}
+	// Stopped by itself: end every stream of this watcher's generation.
+	for ch := range h.subs {
+		close(ch)
+		delete(h.subs, ch)
+	}
+	h.cancel()
+	h.cancel = nil
 }
 
 // events is GET /api/events: a Server-Sent Events stream with one "changed"
@@ -104,7 +118,10 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
-		case <-ch:
+		case _, open := <-ch:
+			if !open {
+				return // the watcher stopped: the board reconnects
+			}
 			fmt.Fprint(w, "event: changed\ndata: {}\n\n")
 		case <-ping.C:
 			fmt.Fprint(w, ": ping\n\n")
