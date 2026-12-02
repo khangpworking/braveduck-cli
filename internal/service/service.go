@@ -59,6 +59,8 @@ type Service struct {
 	jevMu       sync.Mutex     // makes checking and counting a Jev call one step
 	syncTurn    chan struct{}  // one TopCV sync at a time (takeSyncTurn)
 	paused      func() bool    // see SetSchedulerPaused
+	backupWait  time.Duration  // after a failed daily backup: wait before the next try (backupIfDue)
+	backupNext  time.Time      // no daily backup try before this
 
 	// fetch extracts a JobPosting from a listing URL; swapped in tests so they
 	// never touch the network.

@@ -27,7 +27,7 @@ Opening a database made by an older braveduck SHALL upgrade its schema in place,
 - **THEN** the missing schema steps run and the user's jobs are kept
 
 ### Requirement: R-DAT04 Backups
-While the board runs, braveduck SHALL copy the database once a day into the data dir's `backups/` folder and keep the newest 7 daily copies. `braveduck backup` SHALL make an extra copy on demand that is never pruned. A copy SHALL be written under a temporary name and renamed when complete, so a failed copy never looks like a backup. To restore, the user stops the board and copies a backup over the database.
+While the board runs, braveduck SHALL copy the database once a day into the data dir's `backups/` folder and keep the newest 7 daily copies. `braveduck backup` SHALL make an extra copy on demand that is never pruned. A copy SHALL be written under a temporary name and renamed when complete, so a failed copy never looks like a backup. A daily copy that fails SHALL be logged and tried again after 5 minutes, the wait doubling after each further failure up to 6 hours, and starting over after a success. To restore, the user stops the board and copies a backup over the database.
 
 #### Scenario: Eighth day
 - **WHEN** the board makes its eighth daily backup
