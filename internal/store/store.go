@@ -120,6 +120,13 @@ var migrations = []string{
 	// 15: the posting's deadline (an expires_at value) set aside while the
 	// job is in Applied, so moving it back or undoing the move restores it.
 	`ALTER TABLE jobs ADD COLUMN deadline_before_applied TEXT;`,
+	// 16: closing-job reminders already dispatched, so each qualifying job is
+	// reminded at most once (R-NTF12).
+	`CREATE TABLE IF NOT EXISTS sent_closing_reminders (
+	   job_id     INTEGER PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+	   expires_at TEXT NOT NULL,
+	   sent_at    TEXT NOT NULL
+	 );`,
 }
 
 // Open opens (creating if needed) the database at path and migrates it to the

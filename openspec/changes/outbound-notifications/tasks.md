@@ -2,12 +2,12 @@
 
 ## 1. OpenSpec & Store Schema
 
-- [ ] 1.1 Author OpenSpec change proposal, delta specs, synced `openspec/specs/notifications/spec.md`, updated `R-DOC05`, and scoped `openspec/config.yaml`; verify with `openspec validate --strict` on `outbound-notifications`, `notifications`, and `profile-and-documents`.
-- [ ] 1.2 Append SQLite migration #16 (`sent_closing_reminders`) and implement store queries for sent reminders and local-day job counts; verify with `go test ./internal/store/...`.
+- [x] 1.1 Author OpenSpec change proposal, delta specs, synced `openspec/specs/notifications/spec.md`, updated `R-DOC05`, and scoped `openspec/config.yaml`; verify with `openspec validate --strict` on `outbound-notifications`, `notifications`, and `profile-and-documents`.
+- [x] 1.2 Append SQLite migration #16 (`sent_closing_reminders`) and implement store queries for sent reminders and local-day job counts; verify with `go test ./internal/store/...`.
 
 ## 2. Outbound Channel Senders & SSRF Policy
 
-- [ ] 2.1 Implement pure-Go `internal/core/notify` senders for `ntfy`, `email` (`net/smtp` + `crypto/tls`), `custom webhook`, `Zalo` (`zalo-bot` `/alerts/<route>` bridge), and `Telegram` (with message splitting and strict token redaction), plus SSRF URL policy (`CheckPublicURL` for non-owners, loopback allowed for local/`--owner`); verify with `go test ./internal/core/notify/...`.
+- [x] 2.1 Implement pure-Go `internal/core/notify` senders for `ntfy`, `email` (`net/smtp` + `crypto/tls`), `custom webhook`, `Zalo` (`zalo-bot` `/alerts/<route>` bridge), and `Telegram` (with message splitting and strict token redaction), plus SSRF URL policy (`CheckPublicURL` for non-owners, loopback allowed for local/`--owner`); verify with `go test ./internal/core/notify/...`.
 
 ## 3. Service, Scheduler, Hosted Isolation & REST API
 
