@@ -280,6 +280,140 @@ export interface DistanceResult {
 export const MaxLookupsPerPass = 20;
 
 //////////
+// source: notifications.go
+
+/**
+ * NotificationSettings is the read-only notification configuration returned to
+ * clients. Channel secrets are never returned; only *_saved booleans are.
+ */
+export interface NotificationSettings {
+  enabled: boolean;
+  schedule_time: string;
+  closing_only_ab: boolean;
+  ntfy: NtfyRead;
+  email: EmailRead;
+  webhook: WebhookRead;
+  zalo: ZaloRead;
+  telegram: TelegramRead;
+}
+/**
+ * NtfyRead describes the saved ntfy configuration without exposing its token.
+ */
+export interface NtfyRead {
+  enabled: boolean;
+  url: string;
+  topic: string;
+  priority: string;
+  token_saved: boolean;
+}
+/**
+ * EmailRead describes the saved SMTP configuration without exposing its password.
+ */
+export interface EmailRead {
+  enabled: boolean;
+  host: string;
+  port: number /* int */;
+  tls_mode: string;
+  username: string;
+  from: string;
+  to: string;
+  password_saved: boolean;
+}
+/**
+ * WebhookRead describes the saved custom webhook configuration without exposing its secret.
+ */
+export interface WebhookRead {
+  enabled: boolean;
+  url: string;
+  secret_saved: boolean;
+}
+/**
+ * ZaloRead describes the saved zalo-bot bridge configuration without exposing its token.
+ */
+export interface ZaloRead {
+  enabled: boolean;
+  endpoint_url: string;
+  token_saved: boolean;
+}
+/**
+ * TelegramRead describes the saved Telegram bot configuration without exposing its bot token.
+ */
+export interface TelegramRead {
+  enabled: boolean;
+  chat_id: string;
+  api_base: string;
+  bot_token_saved: boolean;
+}
+/**
+ * NotificationUpdate partially updates notification settings and sealed secrets.
+ * Nil fields are preserved; empty secret strings clear the stored secret.
+ */
+export interface NotificationUpdate {
+  enabled?: boolean;
+  schedule_time?: string;
+  closing_only_ab?: boolean;
+  ntfy?: NtfyUpdate;
+  email?: EmailUpdate;
+  webhook?: WebhookUpdate;
+  zalo?: ZaloUpdate;
+  telegram?: TelegramUpdate;
+}
+/**
+ * NtfyUpdate updates ntfy settings; Token is write-only.
+ */
+export interface NtfyUpdate {
+  enabled?: boolean;
+  url?: string;
+  topic?: string;
+  priority?: string;
+  token?: string;
+}
+/**
+ * EmailUpdate updates SMTP email settings; Password is write-only.
+ */
+export interface EmailUpdate {
+  enabled?: boolean;
+  host?: string;
+  port?: number /* int */;
+  tls_mode?: string;
+  username?: string;
+  password?: string;
+  from?: string;
+  to?: string;
+}
+/**
+ * WebhookUpdate updates custom webhook settings; Secret is write-only.
+ */
+export interface WebhookUpdate {
+  enabled?: boolean;
+  url?: string;
+  secret?: string;
+}
+/**
+ * ZaloUpdate updates zalo-bot alert bridge settings; Token is write-only.
+ */
+export interface ZaloUpdate {
+  enabled?: boolean;
+  endpoint_url?: string;
+  token?: string;
+}
+/**
+ * TelegramUpdate updates Telegram Bot API settings; BotToken is write-only.
+ */
+export interface TelegramUpdate {
+  enabled?: boolean;
+  chat_id?: string;
+  api_base?: string;
+  bot_token?: string;
+}
+/**
+ * NotificationTestRequest names a single channel to test-send.
+ */
+export interface NotificationTestRequest {
+  channel: string;
+}
+
+//////////
 // source: platforms.go
 
 /**

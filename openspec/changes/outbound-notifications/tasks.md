@@ -11,10 +11,10 @@
 
 ## 3. Service, Scheduler, Hosted Isolation & REST API
 
-- [ ] 3.1 Implement notification settings persistence and per-slot AES-256-GCM sealed credentials (`nil` preserves, `""` clears, whitespace/newlines rejected) in `internal/service`.
-- [ ] 3.2 Hook daily local `HH:MM` evaluation into `RunScheduler` (respecting `s.paused()` and `notify_last_daily_date`), formatting `"<N> job found today"` and `"<N> job is nearly closed, please send cv"` alerts with `sent_closing_reminders` deduplication only after channel delivery succeeds.
-- [ ] 3.3 Add hosted multi-user isolation tests verifying per-user settings, credentials, schedule, and reminder state across concurrent users; verify with `go test ./internal/service/... ./internal/hosted/...`.
-- [ ] 3.4 Expose `GET /api/notifications`, `PUT /api/notifications`, and `POST /api/notifications/test`, update `tygo.yaml` + regenerate `web/src/lib/gen/`, and verify with `go test ./internal/api/...`.
+- [x] 3.1 Implement notification settings persistence and per-slot AES-256-GCM sealed credentials (`nil` preserves, `""` clears, whitespace/newlines rejected) in `internal/service`.
+- [x] 3.2 Hook daily local `HH:MM` evaluation into `RunScheduler` (respecting `s.paused()` and `notify_last_daily_date`), formatting `"<N> job found today"` and `"<N> job is nearly closed, please send cv"` alerts with `sent_closing_reminders` deduplication only after channel delivery succeeds.
+- [x] 3.3 Add hosted multi-user isolation tests verifying per-user settings, credentials, schedule, and reminder state across concurrent users; verify with `go test ./internal/service/... ./internal/hosted/...`.
+- [x] 3.4 Expose `GET /api/notifications`, `PUT /api/notifications`, and `POST /api/notifications/test`, update `tygo.yaml` + regenerate `web/src/lib/gen/`, and verify with `go test ./internal/api/...`.
 
 ## 4. Settings UI, i18n & Embedded Build
 
