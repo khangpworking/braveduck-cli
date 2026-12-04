@@ -19,6 +19,7 @@ export type WindowName =
   | 'logins'
   | 'facebook'
   | 'activity'
+  | 'notifications'
   | 'agent'
   | 'language'
 

@@ -3,6 +3,7 @@ import { lazy, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   Bell,
+  BellRing,
   Bot,
   ChevronRight,
   Download,
@@ -42,6 +43,7 @@ const RatingWindow = lazy(() => import('./RatingWindow').then(m => ({ default: m
 const LoginsWindow = lazy(() => import('./LoginsWindow').then(m => ({ default: m.LoginsWindow })))
 const FacebookWindow = lazy(() => import('./FacebookWindow').then(m => ({ default: m.FacebookWindow })))
 const ActivityWindow = lazy(() => import('./ActivityWindow').then(m => ({ default: m.ActivityWindow })))
+const NotificationsWindow = lazy(() => import('./NotificationsWindow').then(m => ({ default: m.NotificationsWindow })))
 const AgentWindow = lazy(() => import('./AgentWindow').then(m => ({ default: m.AgentWindow })))
 
 function Row({ icon: Icon, label, detail, bad, onClick }: {
@@ -164,6 +166,7 @@ export function SettingsContent({ open, onOpenChange, jobs, win, setWin, show }:
             <Row icon={KeyRound} label={t('Job-site logins')} onClick={() => show('logins')} />
             <Row icon={Users} label={t('Facebook groups')} onClick={() => show('facebook')} />
             <Row icon={History} label={t('Recent activity')} onClick={() => show('activity')} />
+            <Row icon={BellRing} label={t('Notifications')} detail={t('Daily alerts')} onClick={() => show('notifications')} />
             {hosted && <Row icon={Bot} label={t('Connect your AI agent')} onClick={() => show('agent')} />}
             <Separator className="my-2" />
             <Row
@@ -190,9 +193,10 @@ export function SettingsContent({ open, onOpenChange, jobs, win, setWin, show }:
         ['logins', LoginsWindow, t('Job-site logins')],
         ['facebook', FacebookWindow, t('Facebook groups you follow')],
         ['activity', ActivityWindow, t('Recent activity')],
+        ['notifications', NotificationsWindow, t('Notifications')],
         ...(hosted ? [['agent', AgentWindow, t('Connect your AI agent')] as const] : []),
       ] as const).map(([name, Window, title]) => (
-        <Deferred key={name} active={win === name} fallback={<WindowLoading title={title} className={name === 'profile' ? 'sm:max-w-2xl' : 'sm:max-w-lg'} onClose={() => setWin(null)} />}>
+        <Deferred key={name} active={win === name} fallback={<WindowLoading title={title} className={name === 'profile' || name === 'notifications' ? 'sm:max-w-2xl' : 'sm:max-w-lg'} onClose={() => setWin(null)} />}>
           <Window {...win_(name)} />
         </Deferred>
       ))}

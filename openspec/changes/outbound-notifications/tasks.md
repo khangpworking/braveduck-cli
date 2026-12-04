@@ -18,7 +18,7 @@
 
 ## 4. Settings UI, i18n & Embedded Build
 
-- [ ] 4.1 Add the Notifications window to Settings (`NotificationsWindow`, `WindowName`, API client, write-only secret inputs, test-send action, and `web/src/locales/vi.json` parity) and rebuild `internal/api/app/`; verify with `cd web && npm run typecheck && npm run lint && npm test && npm run build`.
+- [x] 4.1 Add the Notifications window to Settings (`NotificationsWindow`, `WindowName`, API client, write-only secret inputs, test-send action, and `web/src/locales/vi.json` parity) and rebuild `internal/api/app/`; verify with `cd web && npm run typecheck && npm run lint && npm test && npm run build`.
 
 ## 5. End-to-End Verification & Deployment
 

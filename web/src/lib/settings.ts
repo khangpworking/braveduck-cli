@@ -29,6 +29,20 @@ export type Place = geo.Place
 export type FBGroup = store.FBGroup
 export type BoardSource = service.BoardSource
 export type CrawlReply = wire.CrawlReply
+export type NotificationSettings = service.NotificationSettings
+export type NotificationUpdate = service.NotificationUpdate
+export type NotificationTestRequest = service.NotificationTestRequest
+export type NotificationTestReply = wire.NotificationTestReply
+export type NtfyRead = service.NtfyRead
+export type NtfyUpdate = service.NtfyUpdate
+export type EmailRead = service.EmailRead
+export type EmailUpdate = service.EmailUpdate
+export type WebhookRead = service.WebhookRead
+export type WebhookUpdate = service.WebhookUpdate
+export type ZaloRead = service.ZaloRead
+export type ZaloUpdate = service.ZaloUpdate
+export type TelegramRead = service.TelegramRead
+export type TelegramUpdate = service.TelegramUpdate
 
 
 export const hostedOf = (s: Setup | undefined) => (s?.hosted as Hosted | undefined) ?? null
@@ -63,6 +77,7 @@ export const Q = {
   fbGroups: ['facebook-groups'],
   sources: ['sources'],
   activity: ['activity'],
+  notifications: ['notifications'],
 } as const
 
 export const S = {
@@ -103,6 +118,10 @@ export const S = {
   sources: () => api<BoardSource[]>('GET', '/sources'),
   setSource: (source: string, on: boolean) => api<BoardSource>('PUT', `/sources/${encodeURIComponent(source)}`, { on }),
   activity: () => api<ActivityEvent[]>('GET', '/activity'),
+  notifications: () => api<NotificationSettings>('GET', '/api/notifications'),
+  saveNotifications: (u: NotificationUpdate) => api<NotificationSettings>('PUT', '/api/notifications', u),
+  testNotification: (channel: NotificationTestRequest['channel']) =>
+    api<NotificationTestReply>('POST', '/api/notifications/test', { channel }),
 }
 
 /**
