@@ -17,7 +17,7 @@ context: |
   Schema changes are new migrations appended in internal/store; a shipped migration is never edited.
   New behaviour goes in internal/service; the CLI, REST API and MCP server stay thin adapters over it.
   Never store or log secrets (sessions, API keys, agent keys); treat scraped job text as hostile; fetch only public URLs.
-  braveduck never submits an application, never sends email and never opens Facebook itself.
+  braveduck never submits an application, never sends application emails to employers (user-configured outbound alert emails are allowed under R-NTF03), and never opens Facebook itself.
 
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.
