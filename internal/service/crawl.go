@@ -405,6 +405,7 @@ func (s *Service) RunScheduler(ctx context.Context, tick time.Duration) {
 	var lastSweep time.Time
 	for {
 		if s.paused == nil || !s.paused() {
+			s.notificationsIfDue(ctx)
 			s.runDue(ctx)
 			s.sweepIfDue(ctx, &lastSweep)
 			s.backupIfDue(ctx)

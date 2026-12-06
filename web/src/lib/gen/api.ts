@@ -179,6 +179,13 @@ export interface NewAgentKey {
   key: string;
 }
 /**
+ * NotificationTestReply answers POST /api/notifications/test on success.
+ */
+export interface NotificationTestReply {
+  ok: boolean;
+  error?: string;
+}
+/**
  * ErrorReply is every error's body. Code names a case the board handles
  * itself ("profile_empty").
  */

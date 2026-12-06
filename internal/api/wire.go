@@ -158,6 +158,12 @@ type NewAgentKey struct {
 	Key string `json:"key"`
 }
 
+// NotificationTestReply answers POST /api/notifications/test on success.
+type NotificationTestReply struct {
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
+}
+
 // ErrorReply is every error's body. Code names a case the board handles
 // itself ("profile_empty").
 type ErrorReply struct {

@@ -47,6 +47,7 @@ packages:
       - "documents.go"
       - "rating.go"
       - "decision.go"
+      - "notifications.go"
       - "facebook.go"
       - "stats.go"
       - "sources.go"
