@@ -45,13 +45,17 @@ var (
 		netip.MustParsePrefix("203.0.113.0/24"),  // TEST-NET-3 (Documentation)
 		netip.MustParsePrefix("240.0.0.0/4"),     // Reserved for future use
 		netip.MustParsePrefix("::/96"),           // IPv4-compatible IPv6 (::1 handled by IsLoopback)
+		netip.MustParsePrefix("::ffff:0:0:0/96"), // IPv4-translated IPv6 (RFC 2765)
 		netip.MustParsePrefix("64:ff9b::/96"),    // NAT64 well-known prefix
 		netip.MustParsePrefix("64:ff9b:1::/48"),  // NAT64 local-use prefix
 		netip.MustParsePrefix("100::/64"),        // Discard-Only
 		netip.MustParsePrefix("2001::/32"),       // Teredo
 		netip.MustParsePrefix("2001:2::/48"),     // Benchmarking (IPv6)
+		netip.MustParsePrefix("2001:10::/28"),    // Deprecated ORCHID (RFC 4843)
+		netip.MustParsePrefix("2001:20::/28"),    // ORCHIDv2 (RFC 7343)
 		netip.MustParsePrefix("2001:db8::/32"),   // Documentation (IPv6)
 		netip.MustParsePrefix("2002::/16"),       // 6to4
+		netip.MustParsePrefix("3fff::/20"),       // Documentation (RFC 9637)
 		netip.MustParsePrefix("fec0::/10"),       // Deprecated IPv6 site-local (RFC 3879)
 	}
 	ipv4Broadcast = netip.AddrFrom4([4]byte{255, 255, 255, 255})
@@ -89,6 +93,46 @@ func isLocalhostName(host string) bool {
 	return h == "localhost" || strings.HasSuffix(h, ".localhost")
 }
 
+func isNumericSegment(seg string) bool {
+	if seg == "" {
+		return false
+	}
+	if strings.HasPrefix(seg, "0x") || strings.HasPrefix(seg, "0X") {
+		if len(seg) == 2 {
+			return false
+		}
+		for i := 2; i < len(seg); i++ {
+			if !isHexDigit(seg[i]) {
+				return false
+			}
+		}
+		return true
+	}
+	for i := 0; i < len(seg); i++ {
+		if seg[i] < '0' || seg[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func isNonCanonicalIPv4Literal(host string) bool {
+	h := strings.TrimSuffix(host, ".")
+	if h == "" {
+		return false
+	}
+	parts := strings.Split(h, ".")
+	if len(parts) > 4 {
+		return false
+	}
+	for _, p := range parts {
+		if !isNumericSegment(p) {
+			return false
+		}
+	}
+	return true
+}
+
 // ValidatePublicOrLocalURL checks that rawURL is an http(s) URL whose host
 // resolves solely to allowed IP addresses under the active SSRF mode.
 func ValidatePublicOrLocalURL(ctx context.Context, rawURL string, allowLoopback bool) error {
@@ -108,6 +152,9 @@ func ValidatePublicOrLocalURL(ctx context.Context, rawURL string, allowLoopback 
 			return ErrDisallowedURL
 		}
 		return nil
+	}
+	if isNonCanonicalIPv4Literal(host) {
+		return ErrDisallowedURL
 	}
 	ips, err := lookupIP(ctx, "ip", host)
 	if err != nil {
@@ -145,6 +192,9 @@ func ValidateSMTPTarget(ctx context.Context, host string, port int, allowLoopbac
 			return ErrDisallowedURL
 		}
 		return nil
+	}
+	if isNonCanonicalIPv4Literal(trimmed) {
+		return ErrDisallowedURL
 	}
 	ips, err := lookupIP(ctx, "ip", trimmed)
 	if err != nil {

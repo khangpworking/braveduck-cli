@@ -20,6 +20,8 @@ func TestValidatePublicOrLocalURL(t *testing.T) {
 		switch strings.ToLower(host) {
 		case "public.example":
 			return []netip.Addr{netip.MustParseAddr("93.184.216.34")}, nil
+		case "123.example.com", "01.example.com", "0x7f.example.com":
+			return []netip.Addr{netip.MustParseAddr("93.184.216.34")}, nil
 		case "public-v6.example":
 			return []netip.Addr{netip.MustParseAddr("2606:2800:220:1:248:1893:25c8:1946")}, nil
 		case "localhost":
@@ -47,6 +49,22 @@ func TestValidatePublicOrLocalURL(t *testing.T) {
 		{"public http", "http://public.example/hook", false, true},
 		{"public ipv6", "https://public-v6.example/hook", false, true},
 		{"public ip literal", "https://93.184.216.34/hook", false, true},
+		{"numeric subdomain 123.example.com", "https://123.example.com/hook", false, true},
+		{"zero-prefixed subdomain 01.example.com", "https://01.example.com/hook", false, true},
+		{"hex-prefixed subdomain 0x7f.example.com", "https://0x7f.example.com/hook", false, true},
+		{"octal ipv4 0177.0.0.1 denied (non-owner)", "http://0177.0.0.1:8080/hook", false, false},
+		{"octal ipv4 0177.0.0.1 denied (owner)", "http://0177.0.0.1:8080/hook", true, false},
+		{"decimal ipv4 2130706433 denied (non-owner)", "http://2130706433/hook", false, false},
+		{"decimal ipv4 2130706433 denied (owner)", "http://2130706433/hook", true, false},
+		{"hex ipv4 0x7f000001 denied (non-owner)", "http://0x7f000001/hook", false, false},
+		{"hex ipv4 0x7f000001 denied (owner)", "http://0x7f000001/hook", true, false},
+		{"short ipv4 127.1 denied (non-owner)", "http://127.1/hook", false, false},
+		{"short ipv4 127.1 denied (owner)", "http://127.1/hook", true, false},
+		{"short octal ipv4 0177.1 denied (non-owner)", "http://0177.1/hook", false, false},
+		{"short octal ipv4 0177.1 denied (owner)", "http://0177.1/hook", true, false},
+		{"mixed hex ipv4 0x7f.0.0.1 denied", "http://0x7f.0.0.1/hook", false, false},
+		{"trailing dot ipv4 127.0.0.1. denied (non-owner)", "http://127.0.0.1./hook", false, false},
+		{"trailing dot ipv4 127.0.0.1. denied (owner)", "http://127.0.0.1./hook", true, false},
 		{"non-http scheme file", "file:///etc/passwd", true, false},
 		{"non-http scheme ftp", "ftp://public.example/a", true, false},
 		{"non-http scheme gopher", "gopher://127.0.0.1:70/", true, false},
@@ -80,6 +98,14 @@ func TestValidatePublicOrLocalURL(t *testing.T) {
 		{"ipv4-compatible loopback ::127.0.0.1 blocked (owner)", "http://[::127.0.0.1]/", true, false},
 		{"ipv4-compatible private ::10.0.0.1 blocked", "http://[::10.0.0.1]/", true, false},
 		{"ipv4-compatible metadata ::169.254.169.254 blocked", "http://[::169.254.169.254]/", true, false},
+		{"ipv4-translated loopback ::ffff:0:127.0.0.1 blocked (non-owner)", "http://[::ffff:0:127.0.0.1]/hook", false, false},
+		{"ipv4-translated loopback ::ffff:0:127.0.0.1 blocked (owner)", "http://[::ffff:0:127.0.0.1]/hook", true, false},
+		{"ipv4-translated hex loopback ::ffff:0:7f00:1 blocked (non-owner)", "http://[::ffff:0:7f00:1]/hook", false, false},
+		{"ipv4-translated hex loopback ::ffff:0:7f00:1 blocked (owner)", "http://[::ffff:0:7f00:1]/hook", true, false},
+		{"ipv4-translated metadata ::ffff:0:169.254.169.254 blocked (non-owner)", "http://[::ffff:0:169.254.169.254]/latest/meta-data", false, false},
+		{"ipv4-translated metadata ::ffff:0:169.254.169.254 blocked (owner)", "http://[::ffff:0:169.254.169.254]/latest/meta-data", true, false},
+		{"ipv4-translated private ::ffff:0:10.0.0.1 blocked (non-owner)", "http://[::ffff:0:10.0.0.1]/hook", false, false},
+		{"ipv4-translated private ::ffff:0:10.0.0.1 blocked (owner)", "http://[::ffff:0:10.0.0.1]/hook", true, false},
 		{"nat64 well-known 64:ff9b::127.0.0.1 blocked (non-owner)", "http://[64:ff9b::127.0.0.1]/", false, false},
 		{"nat64 well-known 64:ff9b::127.0.0.1 blocked (owner)", "http://[64:ff9b::127.0.0.1]/", true, false},
 		{"nat64 local-use 64:ff9b:1::10.0.0.1 blocked", "http://[64:ff9b:1::10.0.0.1]/", true, false},
@@ -87,12 +113,18 @@ func TestValidatePublicOrLocalURL(t *testing.T) {
 		{"teredo 2001::1 blocked", "http://[2001::1]/", true, false},
 		{"benchmarking v6 2001:2::1 blocked", "http://[2001:2::1]/", true, false},
 		{"benchmarking v4 198.18.0.1 blocked", "http://198.18.0.1/", true, false},
+		{"orchid v1 2001:10::1 blocked (non-owner)", "http://[2001:10::1]/", false, false},
+		{"orchid v1 2001:10::1 blocked (owner)", "http://[2001:10::1]/", true, false},
+		{"orchid v2 2001:20::1 blocked (non-owner)", "http://[2001:20::1]/", false, false},
+		{"orchid v2 2001:20::1 blocked (owner)", "http://[2001:20::1]/", true, false},
 		{"6to4 loopback 2002:7f00:1:: blocked", "http://[2002:7f00:1::]/", true, false},
 		{"ietf protocol 192.0.0.1 blocked", "http://192.0.0.1/", true, false},
 		{"documentation 192.0.2.1 blocked", "http://192.0.2.1/", true, false},
 		{"documentation 198.51.100.1 blocked", "http://198.51.100.1/", true, false},
 		{"documentation 203.0.113.1 blocked", "http://203.0.113.1/", true, false},
 		{"documentation 2001:db8::1 blocked", "http://[2001:db8::1]/", true, false},
+		{"documentation rfc9637 3fff::1 blocked (non-owner)", "http://[3fff::1]/", false, false},
+		{"documentation rfc9637 3fff::1 blocked (owner)", "http://[3fff::1]/", true, false},
 		{"reserved 240.0.0.1 blocked", "http://240.0.0.1/", true, false},
 		{"site-local fec0::1 blocked (non-owner)", "http://[fec0::1]/", false, false},
 		{"site-local fec0::1 blocked (owner)", "http://[fec0::1]/", true, false},
@@ -144,7 +176,7 @@ func TestValidateSMTPTarget(t *testing.T) {
 
 	lookupIP = func(_ context.Context, _, host string) ([]netip.Addr, error) {
 		switch strings.ToLower(host) {
-		case "smtp.public.example":
+		case "smtp.public.example", "123.example.com", "01.example.com":
 			return []netip.Addr{netip.MustParseAddr("93.184.216.34")}, nil
 		case "localhost":
 			return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
@@ -158,6 +190,12 @@ func TestValidateSMTPTarget(t *testing.T) {
 	ctx := context.Background()
 	if err := ValidateSMTPTarget(ctx, "smtp.public.example", 587, false); err != nil {
 		t.Fatalf("public smtp failed: %v", err)
+	}
+	if err := ValidateSMTPTarget(ctx, "123.example.com", 587, false); err != nil {
+		t.Fatalf("numeric-label domain smtp failed: %v", err)
+	}
+	if err := ValidateSMTPTarget(ctx, "01.example.com", 587, false); err != nil {
+		t.Fatalf("zero-prefixed domain smtp failed: %v", err)
 	}
 	if err := ValidateSMTPTarget(ctx, "127.0.0.1", 1025, false); !errors.Is(err, ErrDisallowedURL) {
 		t.Fatalf("loopback smtp non-owner = %v, want ErrDisallowedURL", err)
@@ -177,19 +215,38 @@ func TestValidateSMTPTarget(t *testing.T) {
 	for _, badHost := range []string{
 		"::127.0.0.1",
 		"[::127.0.0.1]",
+		"::ffff:0:127.0.0.1",
+		"[::ffff:0:127.0.0.1]",
+		"[::ffff:0:7f00:1]",
+		"[::ffff:0:169.254.169.254]",
+		"[::ffff:0:10.0.0.1]",
 		"64:ff9b::127.0.0.1",
 		"64:ff9b::127.0.0.1%eth0",
 		"::127.0.0.1%eth0",
 		"::127.0.0.1%lo",
+		"2001:10::1",
+		"[2001:10::1]",
+		"2001:20::1",
+		"[2001:20::1]",
+		"3fff::1",
+		"[3fff::1]",
 		"fec0::1",
 		"[fec0::1]",
 		"2002:7f00:1::",
 		"198.18.0.1",
 		"203.0.113.5",
+		"0177.0.0.1",
+		"[0177.0.0.1]",
+		"2130706433",
+		"0x7f000001",
+		"127.1",
+		"0177.1",
+		"127.0.0.1.",
 	} {
 		for _, allow := range []bool{false, true} {
-			if err := ValidateSMTPTarget(ctx, badHost, 25, allow); !errors.Is(err, ErrDisallowedURL) {
-				t.Fatalf("special-use smtp %q with allowLoopback=%v = %v, want ErrDisallowedURL", badHost, allow, err)
+			err := ValidateSMTPTarget(ctx, badHost, 25, allow)
+			if !errors.Is(err, ErrDisallowedURL) || !errors.Is(err, scrape.ErrNonPublicURL) {
+				t.Fatalf("special-use smtp %q with allowLoopback=%v = %v, want ErrDisallowedURL/ErrNonPublicURL", badHost, allow, err)
 			}
 		}
 	}
@@ -198,6 +255,53 @@ func TestValidateSMTPTarget(t *testing.T) {
 	}
 	if err := ValidateSMTPTarget(ctx, "smtp.public.example", 70000, false); err == nil {
 		t.Fatal("port 70000 should fail")
+	}
+}
+
+func TestNonCanonicalIPv4SkipsDNSLookup(t *testing.T) {
+	origLookup := lookupIP
+	t.Cleanup(func() { lookupIP = origLookup })
+
+	lookupIP = func(_ context.Context, _, host string) ([]netip.Addr, error) {
+		switch strings.ToLower(host) {
+		case "123.example.com", "01.example.com":
+			return []netip.Addr{netip.MustParseAddr("93.184.216.34")}, nil
+		default:
+			t.Fatalf("unexpected DNS lookup for %q", host)
+			return nil, errors.New("unexpected lookup")
+		}
+	}
+
+	ctx := context.Background()
+	for _, host := range []string{
+		"0177.0.0.1",
+		"2130706433",
+		"0x7f000001",
+		"0X7F000001",
+		"127.1",
+		"0177.1",
+		"0x7f.0.0.1",
+		"127.0.0.1.",
+	} {
+		for _, allow := range []bool{false, true} {
+			err := ValidatePublicOrLocalURL(ctx, "http://"+host+"/hook", allow)
+			if !errors.Is(err, ErrDisallowedURL) || !errors.Is(err, scrape.ErrNonPublicURL) {
+				t.Fatalf("ValidatePublicOrLocalURL(%q, %v) = %v, want ErrDisallowedURL/ErrNonPublicURL", host, allow, err)
+			}
+			err = ValidateSMTPTarget(ctx, host, 25, allow)
+			if !errors.Is(err, ErrDisallowedURL) || !errors.Is(err, scrape.ErrNonPublicURL) {
+				t.Fatalf("ValidateSMTPTarget(%q, %v) = %v, want ErrDisallowedURL/ErrNonPublicURL", host, allow, err)
+			}
+		}
+	}
+
+	for _, domain := range []string{"123.example.com", "01.example.com"} {
+		if err := ValidatePublicOrLocalURL(ctx, "https://"+domain+"/hook", false); err != nil {
+			t.Fatalf("ValidatePublicOrLocalURL(%q) = %v, want nil", domain, err)
+		}
+		if err := ValidateSMTPTarget(ctx, domain, 587, false); err != nil {
+			t.Fatalf("ValidateSMTPTarget(%q) = %v, want nil", domain, err)
+		}
 	}
 }
 
@@ -279,22 +383,31 @@ func TestSSRFControlAndRedirects(t *testing.T) {
 		t.Fatal("expected error after 5 redirects")
 	}
 
-	// ssrfDialer.Control rejects zoned IPv6 addresses and fec0::/10 under both modes,
-	// while permitting un-zoned ::1 only when allowLoopback=true.
+	// ssrfDialer.Control rejects zoned IPv6 addresses, ::ffff:0:0:0/96, ORCHID,
+	// RFC 9637 documentation, and fec0::/10 under both modes, while permitting
+	// un-zoned ::1 only when allowLoopback=true.
 	for _, addr := range []string{
 		"[::127.0.0.1%eth0]:80",
 		"[::127.0.0.1%lo]:80",
+		"[::ffff:0:127.0.0.1]:80",
+		"[::ffff:0:7f00:1]:80",
+		"[::ffff:0:169.254.169.254]:80",
+		"[::ffff:0:10.0.0.1]:80",
 		"[64:ff9b::127.0.0.1%eth0]:80",
 		"[2002:7f00:1::%eth0]:80",
 		"[100::1%eth0]:80",
 		"[2001::1%eth0]:80",
+		"[2001:10::1]:80",
+		"[2001:20::1]:80",
 		"[2001:db8::1%eth0]:80",
+		"[3fff::1]:80",
 		"[::1%eth0]:80",
 		"[fec0::1]:80",
 	} {
 		for _, allow := range []bool{false, true} {
-			if err := ssrfDialer(allow).Control("tcp6", addr, nil); !errors.Is(err, ErrDisallowedURL) {
-				t.Fatalf("ssrfDialer(%v).Control(%q) = %v, want ErrDisallowedURL", allow, addr, err)
+			err := ssrfDialer(allow).Control("tcp6", addr, nil)
+			if !errors.Is(err, ErrDisallowedURL) || !errors.Is(err, scrape.ErrNonPublicURL) {
+				t.Fatalf("ssrfDialer(%v).Control(%q) = %v, want ErrDisallowedURL/ErrNonPublicURL", allow, addr, err)
 			}
 		}
 	}

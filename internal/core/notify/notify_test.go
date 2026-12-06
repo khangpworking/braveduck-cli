@@ -110,6 +110,37 @@ func TestRedactTextLowercasePercentEscapes(t *testing.T) {
 	}
 }
 
+func TestRedactTextJSEncodeURIComponent(t *testing.T) {
+	secret := "zalo_sec_!@#123_XYZ/+="
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write([]byte(`echoed=zalo_sec_!%40%23123_XYZ%2F%2B%3D and lower=zalo_sec_!%40%23123_xyz%2f%2b%3d`))
+	}))
+	defer srv.Close()
+
+	err := SendZalo(context.Background(), ZaloConfig{
+		Enabled:     true,
+		EndpointURL: srv.URL + "/alerts/kuma",
+		Token:       secret,
+	}, Message{Title: "Alert", Body: "Body"}, SendOptions{AllowLoopback: true})
+	if err == nil {
+		t.Fatal("expected error on 502")
+	}
+	msg := err.Error()
+	for _, leaked := range []string{
+		secret,
+		"zalo_sec_!%40%23123_XYZ%2F%2B%3D",
+		"zalo_sec_!%40%23123_xyz%2f%2b%3d",
+	} {
+		if strings.Contains(msg, leaked) {
+			t.Fatalf("error leaked JS encodeURIComponent variant %q: %v", leaked, err)
+		}
+	}
+	if !strings.Contains(msg, redacted) {
+		t.Fatalf("expected %q marker in error: %v", redacted, err)
+	}
+}
+
 func TestSendAllConcurrentNoStarvation(t *testing.T) {
 	slowNtfy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {

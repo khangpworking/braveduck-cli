@@ -22,5 +22,5 @@
 
 ## 5. End-to-End Verification & Deployment
 
-- [ ] 5.1 Run full E2E and repository verification (`go test -race ./...` and `e2e/notifications` suite) and open PR for CI checks.
+- [x] 5.1 Run full E2E and repository verification (`go test -race ./...` and `e2e/notifications` suite) and open PR for CI checks.
 - [ ] 5.2 Squash-merge PR to `main`, rebuild `braveduck`, restart `braveduck-online.service`, and verify `127.0.0.1:8090/healthz` and service logs.

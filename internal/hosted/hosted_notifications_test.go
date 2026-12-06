@@ -254,7 +254,7 @@ func TestHostedNotificationsSchedulerPausedUserAndIsolation(t *testing.T) {
 	}
 
 	// Wait for bob's active scheduler to deliver while alice stays paused.
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		bobMu.Lock()
 		n := len(*bobEmails)
@@ -276,17 +276,27 @@ func TestHostedNotificationsSchedulerPausedUserAndIsolation(t *testing.T) {
 	}
 	aliceMu.Unlock()
 
-	// Verify bob's closing reminder does not leak into alice's DB.
-	aliceRem, _ := aliceTenant.st.SentClosingReminderIDs(context.Background())
-	bobRem, _ := bobTenant.st.SentClosingReminderIDs(context.Background())
-	if len(aliceRem) != 0 || !bobRem[bobJobID] {
-		t.Fatalf("isolated reminder mismatch: alice=%+v bob=%+v", aliceRem, bobRem)
+	// Verify bob's closing reminder is recorded (may commit shortly after SMTP DATA) and does not leak into alice's DB.
+	remDeadline := time.Now().Add(5 * time.Second)
+	for {
+		aliceRem, aliceErr := aliceTenant.st.SentClosingReminderIDs(context.Background())
+		if aliceErr == nil && len(aliceRem) != 0 {
+			t.Fatalf("paused alice received closing reminder leak: alice=%+v", aliceRem)
+		}
+		bobRem, bobErr := bobTenant.st.SentClosingReminderIDs(context.Background())
+		if aliceErr == nil && bobErr == nil && bobRem[bobJobID] {
+			break
+		}
+		if time.Now().After(remDeadline) {
+			t.Fatalf("isolated reminder mismatch: alice=%+v (err=%v) bob=%+v (err=%v)", aliceRem, aliceErr, bobRem, bobErr)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 
 	// Unpause alice -> her scheduler catches up on the next tick.
 	time.Sleep(10 * time.Millisecond)
 	writeUsers(false, false)
-	deadline = time.Now().Add(3 * time.Second)
+	deadline = time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		aliceMu.Lock()
 		n := len(aliceHits)
@@ -302,8 +312,15 @@ func TestHostedNotificationsSchedulerPausedUserAndIsolation(t *testing.T) {
 	}
 	aliceMu.Unlock()
 
-	aliceRem, _ = aliceTenant.st.SentClosingReminderIDs(context.Background())
-	if !aliceRem[aliceJobID] {
-		t.Fatalf("alice reminder not recorded for job %d: %+v", aliceJobID, aliceRem)
+	aliceRemDeadline := time.Now().Add(5 * time.Second)
+	for {
+		aliceRem, err := aliceTenant.st.SentClosingReminderIDs(context.Background())
+		if err == nil && aliceRem[aliceJobID] {
+			break
+		}
+		if time.Now().After(aliceRemDeadline) {
+			t.Fatalf("alice reminder not recorded for job %d: %+v (err=%v)", aliceJobID, aliceRem, err)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

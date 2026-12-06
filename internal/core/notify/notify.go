@@ -126,6 +126,15 @@ func SendAll(ctx context.Context, cfg AllConfig, msg Message, opts SendOptions) 
 
 var reAuthToken = regexp.MustCompile(`(?i)\b(bearer|basic)\s+\S+`)
 
+var jsURIEscaper = strings.NewReplacer(
+	"+", "%20",
+	"%21", "!",
+	"%27", "'",
+	"%28", "(",
+	"%29", ")",
+	"%2A", "*",
+)
+
 func isHexDigit(b byte) bool {
 	return (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
 }
@@ -161,6 +170,7 @@ func redactText(s string, secrets ...string) string {
 		}
 		pathEsc := url.PathEscape(sec)
 		queryEsc := url.QueryEscape(sec)
+		jsEsc := jsURIEscaper.Replace(queryEsc)
 		for _, v := range []string{
 			sec,
 			pathEsc,
@@ -169,6 +179,9 @@ func redactText(s string, secrets ...string) string {
 			queryEsc,
 			lowerPercentEscapes(queryEsc),
 			strings.ToLower(queryEsc),
+			jsEsc,
+			lowerPercentEscapes(jsEsc),
+			strings.ToLower(jsEsc),
 		} {
 			if v != "" && !seen[v] {
 				seen[v] = true
