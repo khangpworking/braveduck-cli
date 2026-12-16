@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/khangpworking/braveduck-cli/internal/core/browser"
 	"github.com/khangpworking/braveduck-cli/internal/core/markdown"
 	"github.com/khangpworking/braveduck-cli/internal/service"
 )
@@ -80,27 +79,17 @@ func (s *server) getCV(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]string{"markdown": md, "html": markdown.ToHTML(md)}, err)
 }
 
-// renderPDF is swapped in tests (no browser needed).
-var renderPDF = browser.RenderPDF
-
 func (s *server) cvPDF(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r)
 	if !ok {
 		return
 	}
-	md, j, err := s.svc.CV(r.Context(), id)
+	pdf, _, err := s.svc.JobCVPDF(context.WithoutCancel(r.Context()), id, 0)
 	if err != nil {
-		reply(w, 0, nil, err)
+		pdfErr(w, err)
 		return
 	}
-	pdf, err := renderPDF(context.WithoutCancel(r.Context()), markdown.Page(j.Title, markdown.ToHTML(md)))
-	if err != nil {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("couldn't make the PDF (browser unavailable): "+err.Error()))
-		return
-	}
-	w.Header().Set("Content-Type", "application/pdf")
-	w.Header().Set("Content-Disposition", `attachment; filename="cv-job-`+strconv.FormatInt(id, 10)+`.pdf"`)
-	_, _ = w.Write(pdf)
+	writePDF(w, pdf, "cv-job-"+strconv.FormatInt(id, 10)+".pdf", false)
 }
 
 func (s *server) putDraft(w http.ResponseWriter, r *http.Request) {

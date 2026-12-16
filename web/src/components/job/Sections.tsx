@@ -1,8 +1,8 @@
 // The folded parts of a job: notes, the CV and email for it, the posting
 // itself, and what other AIs thought. Closed until wanted, so the job reads
 // short.
-import { useEffect, useRef, useState } from 'react'
-import { ChevronRight, Download, Mail, Sparkles } from 'lucide-react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { ChevronRight, Download, FilePen, Mail, Sparkles } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -20,6 +20,8 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import type { JobActions } from './useJobActions'
+
+const CVEditor = lazy(() => import('@/components/cv/CVEditor').then(m => ({ default: m.CVEditor })))
 
 export function Section({ title, hint, open, children }: {
   title: string
@@ -158,6 +160,7 @@ function EmailDraft({ job, a, d }: { job: Job; a: JobActions; d: Draft }) {
 /** The CV and the email for this job (before and right after applying). */
 export function Documents({ job, a }: { job: Job; a: JobActions }) {
   const { t } = useTranslation()
+  const [tailoring, setTailoring] = useState(false)
   const [notes, setNotes] = useState(job.draft_notes)
   const d = draftOf(job)
   const cvReady = job.cv_status === CVReady
@@ -187,11 +190,20 @@ export function Documents({ job, a }: { job: Job; a: JobActions }) {
               {t('Download the PDF')}
             </Button>
           )}
+          <Button className="h-11" onClick={() => setTailoring(true)}>
+            <FilePen />
+            {t('Tailor CV')}
+          </Button>
           <Button variant="outline" className="h-11" onClick={() => a.askAI.mutate({ kind: 'cv' })}>
             <Sparkles />
             {cvReady ? t('Ask your AI to improve it') : t('Ask your AI to tailor it')}
           </Button>
         </div>
+        {tailoring && (
+          <Suspense fallback={null}>
+            <CVEditor open={tailoring} onOpenChange={setTailoring} job={job} />
+          </Suspense>
+        )}
       </div>
       <div className="space-y-2 rounded-xl border p-4">
         <h3 className="font-semibold">{t('Email to the company')}</h3>

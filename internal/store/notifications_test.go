@@ -13,7 +13,7 @@ import (
 func TestMigration16FreshAndUpgradeFromV15(t *testing.T) {
 	ctx := context.Background()
 
-	// Fresh DB reaches schema v16 and exposes sent_closing_reminders.
+	// Fresh DB reaches the current schema and exposes sent_closing_reminders.
 	freshPath := filepath.Join(t.TempDir(), "fresh.db")
 	fresh, err := Open(freshPath)
 	if err != nil {
@@ -23,8 +23,8 @@ func TestMigration16FreshAndUpgradeFromV15(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SchemaVersion: %v", err)
 	}
-	if v != 16 || v != len(migrations) {
-		t.Fatalf("version = %d (len=%d), want 16", v, len(migrations))
+	if v != len(migrations) {
+		t.Fatalf("version = %d (len=%d), want %d", v, len(migrations), len(migrations))
 	}
 	ids, err := fresh.SentClosingReminderIDs(ctx)
 	if err != nil || ids == nil || len(ids) != 0 {
@@ -67,9 +67,9 @@ func TestMigration16FreshAndUpgradeFromV15(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open upgraded v15: %v", err)
 	}
-	if v, err := s.SchemaVersion(ctx); err != nil || v != 16 {
+	if v, err := s.SchemaVersion(ctx); err != nil || v != len(migrations) {
 		s.Close()
-		t.Fatalf("upgraded version = %d, %v; want 16", v, err)
+		t.Fatalf("upgraded version = %d, %v; want %d", v, err, len(migrations))
 	}
 	gotJob, err := s.Get(ctx, jobID)
 	if err != nil || gotJob.Title != "Go Engineer" || gotJob.DeadlineBeforeApplied != "expire:2026-11-10" {

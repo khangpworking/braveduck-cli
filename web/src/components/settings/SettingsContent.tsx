@@ -36,6 +36,7 @@ import { Body, Win, useErr, type WinProps } from './parts'
 
 const ProfileWindow = lazy(() => import('./ProfileWindow').then(m => ({ default: m.ProfileWindow })))
 const CVWindow = lazy(() => import('./CVWindow').then(m => ({ default: m.CVWindow })))
+const CVMasterWindow = lazy(() => import('@/components/cv/CVEditor').then(m => ({ default: m.CVEditor })))
 const KeywordsWindow = lazy(() => import('./KeywordsWindow').then(m => ({ default: m.KeywordsWindow })))
 const SourcesWindow = lazy(() => import('./SourcesWindow').then(m => ({ default: m.SourcesWindow })))
 const LocationWindow = lazy(() => import('./LocationWindow').then(m => ({ default: m.LocationWindow })))
@@ -124,7 +125,7 @@ export function SettingsContent({ open, onOpenChange, jobs, win, setWin, show }:
     setNotifyState(notifyOn())
   }
 
-  const win_ = (w: WindowName): WinProps => ({ open: win === w, onOpenChange: o => !o && setWin(null) })
+  const win_ = (w: WindowName): WinProps => ({ open: win === w, onOpenChange: o => !o && win === w && setWin(null) })
 
   return (
     <>
@@ -186,6 +187,7 @@ export function SettingsContent({ open, onOpenChange, jobs, win, setWin, show }:
       {([
         ['profile', ProfileWindow, t('Your profile')],
         ['cv', CVWindow, t('My CV')],
+        ['cv-master', CVMasterWindow, t('Master CV')],
         ['keywords', KeywordsWindow, t('Search terms')],
         ['sources', SourcesWindow, t('Job sources')],
         ['location', LocationWindow, t('Your location')],

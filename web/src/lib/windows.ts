@@ -12,6 +12,7 @@ import { N_ } from './n'
 export type WindowName =
   | 'profile'
   | 'cv'
+  | 'cv-master'
   | 'keywords'
   | 'sources'
   | 'location'

@@ -34,6 +34,7 @@ var (
 	ErrNotFound  = errors.New("no such job")
 	ErrInvalid   = errors.New("invalid input")
 	ErrDuplicate = store.ErrDuplicateURL
+	ErrConflict  = store.ErrCVConflict
 )
 
 // Stages are the board's lanes, in order (declared in core/jobs).

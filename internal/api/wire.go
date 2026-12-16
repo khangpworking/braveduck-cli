@@ -1,6 +1,8 @@
 package api
 
 import (
+	"github.com/khangpworking/braveduck-cli/internal/core/cvdoc"
+	"github.com/khangpworking/braveduck-cli/internal/core/jobs"
 	"github.com/khangpworking/braveduck-cli/internal/service"
 )
 
@@ -169,4 +171,44 @@ type NotificationTestReply struct {
 type ErrorReply struct {
 	Error string `json:"error"`
 	Code  string `json:"code,omitempty"`
+}
+
+// CVDocSaveRequest saves a master/draft document at a known revision.
+type CVDocSaveRequest struct {
+	Document cvdoc.Document `json:"document"`
+	Revision int64          `json:"revision"`
+}
+
+// CVCommitRequest freezes a job draft as the next version.
+type CVCommitRequest struct {
+	ExpectedCurrent int    `json:"expected_current"`
+	RequestID       string `json:"request_id"`
+}
+
+// CVCommitReply is the job after a commit and the version created.
+type CVCommitReply struct {
+	Job     jobs.Job `json:"job"`
+	Version int      `json:"version"`
+}
+
+// CVVersionReply is one committed version's document and metadata.
+type CVVersionReply struct {
+	Document cvdoc.Document        `json:"document"`
+	Info     service.CVVersionInfo `json:"info"`
+}
+
+// CVExportRequest exports a document as JSON or Markdown.
+type CVExportRequest struct {
+	Document cvdoc.Document `json:"document"`
+	Format   string         `json:"format" tstype:"'json' | 'markdown'"`
+}
+
+// CVImportRequest parses existing CV text for review.
+type CVImportRequest struct {
+	Text string `json:"text"`
+}
+
+// CVImportReply is the parsed document.
+type CVImportReply struct {
+	Document cvdoc.Document `json:"document"`
 }

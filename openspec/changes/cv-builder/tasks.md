@@ -1,0 +1,23 @@
+# Tasks
+
+- [x] Structured schema, validation, HTML/Markdown rendering, import and
+  keyword check in `internal/core/cvdoc` (native implementation; no
+  Reactive Resume code copied — see proposal deviation).
+- [x] Migration 17 (`cv_master`, `cv_drafts`, `cv_snapshots`); historical
+  Markdown versions untouched and readable.
+- [x] Store draft/master revision checks; snapshot commits sharing
+  `SaveCV`'s lock, cap and numbering, with request-ID idempotency.
+- [x] Service layer: master/draft/commit/versions/import/keywords, one
+  PDF path for web, CLI, preview and assisted apply; atomic file writes.
+- [x] API endpoints beside the existing `/api/cv` contracts, private
+  cache headers, wire types regenerated with tygo.
+- [x] Board editor (lazy chunk): master from My CV, Tailor CV from a job,
+  autosave states, conflict recovery, undo/redo, reorder/hide, three
+  templates, live + exact PDF preview, versions list/restore, export,
+  import review, keyword check, EN/VI strings.
+- [x] Unit/API/browser tests and isolated end-to-end verification with
+  synthetic data (see branch handoff for commands and results).
+- [ ] Owner: decide the R-DOC04 unit (characters vs bytes) — behaviour
+  unchanged until then.
+- [ ] Owner: approve this change before it lands; move R-DOC07 to
+  R-DOC10 into `openspec/specs/profile-and-documents/spec.md` on archive.

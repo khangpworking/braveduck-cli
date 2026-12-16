@@ -3,7 +3,7 @@
 // wrote asks first.
 import { useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { CircleCheck, Download, Upload } from 'lucide-react'
+import { CircleCheck, Download, FilePen, Upload } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { uploadAsking, uploadProblem } from '@/lib/cvUpload'
@@ -12,6 +12,7 @@ import { ago } from '@/lib/schedule'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { confirm } from './Confirm'
+import { openWindow } from '@/lib/windows'
 import { Body, CloseButton, Footer, Loading, Problem, Win, useErr, useFresh, useMsg, type WinProps } from './parts'
 
 const ACCEPT = '.pdf,.docx,.md,.markdown,.html,.htm'
@@ -46,6 +47,7 @@ export function CVWindow(p: WinProps) {
   const upload = (f: File) => !up.isPending && up.mutate(f)
   const hasFile = (e: React.DragEvent) => [...e.dataTransfer.types].includes('Files')
   return (
+    <>
     <Win
       open={p.open}
       onOpenChange={o => {
@@ -70,15 +72,16 @@ export function CVWindow(p: WinProps) {
         if (f) upload(f)
       }}
     >
-      <CVBody over={over} upload={upload} pending={up.isPending} problem={problem} />
+      <CVBody over={over} upload={upload} pending={up.isPending} problem={problem} openEditor={() => openWindow('cv-master')} />
       <Footer>
         <CloseButton />
       </Footer>
     </Win>
+    </>
   )
 }
 
-function CVBody({ over, upload, pending, problem }: { over: boolean; upload: (f: File) => void; pending: boolean; problem: string }) {
+function CVBody({ over, upload, pending, problem, openEditor }: { over: boolean; upload: (f: File) => void; pending: boolean; problem: string; openEditor: () => void }) {
   const { t } = useTranslation()
   const err = useErr()
   const msg = useMsg()
@@ -92,6 +95,21 @@ function CVBody({ over, upload, pending, problem }: { over: boolean; upload: (f:
 
   return (
     <Body>
+      <div className="space-y-2 rounded-xl border p-4">
+        <h3 className="font-semibold">{t('Master CV')}</h3>
+        <p className="text-muted-foreground">
+          {t('Write your reusable CV here, then tailor a copy for each job. Your uploaded file stays untouched.')}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button className="h-11" onClick={openEditor}>
+            <FilePen />
+            {t('Create CV')}
+          </Button>
+          <Button variant="outline" className="h-11" onClick={openEditor}>
+            {t('Edit master CV')}
+          </Button>
+        </div>
+      </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-cv-status>
         {cv ? (
           <>

@@ -127,6 +127,35 @@ var migrations = []string{
 	   expires_at TEXT NOT NULL,
 	   sent_at    TEXT NOT NULL
 	 );`,
+	// 17: structured CV builder (openspec/changes/cv-builder). The master
+	// document and per-job drafts carry revision counters for optimistic
+	// concurrency; immutable snapshots key by (job, existing CV version)
+	// so structured and legacy Markdown versions share one numbering and
+	// one 30 cap. Historical Markdown files are untouched.
+	`CREATE TABLE IF NOT EXISTS cv_master (
+	   id         INTEGER PRIMARY KEY CHECK (id = 1),
+	   doc        TEXT NOT NULL,
+	   revision   INTEGER NOT NULL,
+	   updated_at TEXT NOT NULL
+	 );
+	 CREATE TABLE IF NOT EXISTS cv_drafts (
+	   job_id       INTEGER PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+	   doc          TEXT NOT NULL,
+	   revision     INTEGER NOT NULL,
+	   base_version INTEGER NOT NULL DEFAULT 0,
+	   updated_at   TEXT NOT NULL
+	 );
+	 CREATE TABLE IF NOT EXISTS cv_snapshots (
+	   job_id     INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+	   version    INTEGER NOT NULL,
+	   doc        TEXT NOT NULL,
+	   renderer   TEXT NOT NULL DEFAULT '',
+	   request_id TEXT NOT NULL DEFAULT '',
+	   created_at TEXT NOT NULL,
+	   PRIMARY KEY (job_id, version)
+	 );
+	 CREATE UNIQUE INDEX IF NOT EXISTS idx_cv_snapshots_request
+	   ON cv_snapshots(request_id) WHERE request_id <> '';`,
 }
 
 // Open opens (creating if needed) the database at path and migrates it to the
