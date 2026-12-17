@@ -8,8 +8,26 @@ import { formatAmount, parseAmount, withAmount, withDefaults } from './money'
 import { freshMatches, greatMatches, seenAfter } from './notify'
 import { ago, checkSummary, everyLabel, intervalOptions, sourceState, type SourceSchedule } from './schedule'
 import { addTags, mentionCount, unpicked } from './tags'
-import { editorBody, fileName, guardLeaving, mayLeave, profileDirty, stepsLeft } from './windows'
+import { editorBody, fileName, guardLeaving, logoutHref, mayLeave, profileDirty, stepsLeft } from './windows'
 import type { ProfileForm } from './settings'
+
+describe('hosted logout', () => {
+  const origin = 'https://board.example.com'
+  test('Cloudflare returns to the board root for a fresh login', () => {
+    expect(logoutHref('/cdn-cgi/access/logout', origin)).toBe(
+      '/cdn-cgi/access/logout?returnTo=https%3A%2F%2Fboard.example.com%2F',
+    )
+  })
+  test('preserves the configured login proxy URL', () => {
+    const url = 'https://auth.example.com/logout?redirect=%2Flogin'
+    expect(logoutHref(url, origin)).toBe(url)
+  })
+  test('hides missing, unsafe and unrelated relative destinations', () => {
+    for (const url of [undefined, '', 'javascript:alert(1)', '//example.org', '/other', '/cdn-cgi/access/logout?returnTo=bad']) {
+      expect(logoutHref(url, origin)).toBeUndefined()
+    }
+  })
+})
 
 describe('tags', () => {
   test('a typed line splits on commas, semicolons and new lines, trimmed', () => {

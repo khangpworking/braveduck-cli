@@ -3,6 +3,15 @@
 import type { Setup } from './api'
 import { N_ } from './n'
 
+// Only the default Cloudflare Access endpoint gets a return address.
+// Keep the login proxy's own absolute logout URLs and query strings intact.
+export function logoutHref(url: string | undefined, origin: string): string | undefined {
+  if (url === '/cdn-cgi/access/logout') {
+    return url + '?returnTo=' + encodeURIComponent(origin + '/')
+  }
+  return url && /^https?:\/\//i.test(url) ? url : undefined
+}
+
 /** Every settings window. Open one from anywhere with openWindow(name).
  *
  * At most one window is open: Settings keeps one slot (null or a name).

@@ -4,6 +4,7 @@ package api
 
 import (
 	"context"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -325,6 +326,43 @@ func TestAppRatingJevOptOut(t *testing.T) {
 	page.MustElement("[role=dialog] #rater-default").MustSelectAllText().MustInput("my-rater")
 	tap(page, "[role=dialog] [data-advanced] button", "^Save$")
 	waitUntil(t, func() bool { return must(svc.RatingConfig(ctx)).DefaultModel == "my-rater" }, "the rater wasn't saved")
+}
+
+// Cloudflare Access supplies a same-origin path, while other login
+// proxies may supply a full URL (covered by TestAppHosted).
+func TestAppAccessLogout(t *testing.T) {
+	for _, tc := range []struct {
+		lang, settings, logout string
+		width                  int
+	}{
+		{"en", "Settings", "Log out", 1280},
+		{"vi", "Cài đặt", "Đăng xuất", 375},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			t.Setenv("BRAVEDUCK_LANG", tc.lang)
+			page, _ := settingsApp(t, appJobs(), tc.width, func(svc *service.Service) {
+				svc.SetHosted(service.HostedInfo{User: "long-address-for-a-small-phone-screen@example.org", LogoutURL: "/cdn-cgi/access/logout"})
+			})
+			sheet := openSettings(page, tc.settings).MustParent()
+			waitText(t, sheet, "long-address-for-a-small-phone-screen@example.org")
+			origin := page.MustEval(`()=>location.origin`).Str()
+			href := page.MustEval(`(label)=>[...document.querySelectorAll('[role=dialog] a')].find(a=>a.textContent.trim()===label)?.href || ''`, tc.logout).Str()
+			want := origin + "/cdn-cgi/access/logout?returnTo=" + url.QueryEscape(origin+"/")
+			if href != want {
+				t.Fatalf("logout href = %q, want %q", href, want)
+			}
+			link := page.MustElementR("[role=dialog] a", "^"+tc.logout+"$")
+			link.MustWaitStable()
+			if !link.MustEval(`() => {
+				const b = this.getBoundingClientRect()
+				return b.width > 0 && b.height >= 40 && b.left >= 0 && b.right <= innerWidth
+			}`).Bool() {
+				t.Error("logout action is too small or clipped")
+			}
+			link.MustClick()
+			page.MustWait(`(href)=>location.href===href`, want)
+		})
+	}
 }
 
 // On a shared server: who is logged in and Log out, the agent key window,
