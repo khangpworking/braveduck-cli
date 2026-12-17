@@ -12,5 +12,5 @@
 - [x] 2.1 Obtain an owner decision on R-HST03 and R-HST13. Reconcile the pilot draft R-HST12 with the agreed scope and validate both proposals.
 - [ ] 2.2 Confirm Muse can consume individual results in a mixed receipt. Verify its plan preserves pending batches on a lost response and skips seen updates for filtered posts.
 - [x] 2.3 After authorization, follow group 1092167969340374 on the owner board. Verify public status, the enabled source, search terms and no duplicate group alias.
-- [ ] 2.4 After deployment approval, back up both boards and configuration, deploy with the live flag and verify the HTTPS tool description and unauthorized challenge.
+- [x] 2.4 After deployment approval, back up both boards and configuration, deploy with the live flag and verify the HTTPS tool description and unauthorized challenge.
 - [ ] 2.5 Verify a real delivery and replay with Muse. Check that job count is stable after retry, no other board changed, and the schedule remains off until separately approved.
