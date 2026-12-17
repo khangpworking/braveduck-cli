@@ -2,7 +2,7 @@
 
 ### Requirement: R-HST12 Validate Muse Facebook batches without board access
 
-Hosted mode MAY offer a separate Streamable HTTP endpoint at `/mcp/muse`. It MUST be disabled by default and MUST require its own bearer key, an existing owner and an active login when a users file is configured. Only the key digest may be stored. The endpoint MUST offer only `submit_facebook_results` and MUST reject live delivery. The validator MUST NOT read or write a board, alter scanner status, schedule jobs or acknowledge delivery.
+Hosted mode MAY offer a separate Streamable HTTP endpoint at `/mcp/muse`. It MUST be disabled by default and MUST require its own bearer key, an existing owner and an active login when a users file is configured. Only the key digest may be stored. The endpoint MUST offer only `submit_facebook_results`. It MUST reject live delivery unless the operator enables R-HST13. The validator MUST NOT read or write a board, alter scanner status, schedule jobs or acknowledge delivery.
 
 #### Scenario: Ordinary credentials
 
@@ -16,7 +16,7 @@ Hosted mode MAY offer a separate Streamable HTTP endpoint at `/mcp/muse`. It MUS
 
 #### Scenario: Invalid batch or live delivery
 
-- **WHEN** a batch requests writes, targets another group, repeats a post, supplies an invalid timestamp or fails to explain an incomplete scan
+- **WHEN** a batch requests writes in validation-only mode, targets another group, repeats a post, supplies an invalid timestamp or fails to explain an incomplete scan
 - **THEN** the tool rejects the batch and no job is saved
 
 #### Scenario: Revocation

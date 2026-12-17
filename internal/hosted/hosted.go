@@ -94,8 +94,9 @@ type Options struct {
 	// by path stay on for them. "" for a server nobody sits at.
 	Owner string
 
-	// MuseKeyHashFile opts in to the separate, validation-only MCP endpoint.
+	// MuseKeyHashFile enables the separate MCP endpoint. Delivery is opt-in.
 	MuseKeyHashFile string
+	MuseLive        bool
 
 	// Tick is how often each user's scheduler looks for due work (crawls,
 	// rating, sweeps, backups); 0 turns schedulers off (tests).
@@ -134,6 +135,8 @@ var validUser = regexp.MustCompile(`^[a-z0-9][a-z0-9._@-]{0,63}$`)
 func New(ctx context.Context, opts Options) (*Server, error) {
 	viaAccess := opts.AccessTeam != "" || opts.AccessAUD != ""
 	switch {
+	case opts.MuseLive && opts.MuseKeyHashFile == "":
+		return nil, errors.New("hosted: --muse-live requires --muse-key-hash-file")
 	case opts.MuseKeyHashFile != "" && !validUser.MatchString(strings.ToLower(strings.TrimSpace(opts.Owner))):
 		return nil, errors.New("hosted: the Muse connector requires a valid owner")
 	case opts.Dir == "":
@@ -165,9 +168,6 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	s := &Server{opts: opts, ctx: ctx, cancel: cancel, access: access, users: map[string]*tenant{}}
-	if opts.MuseKeyHashFile != "" {
-		s.muse = museHandler()
-	}
 	if opts.UsersFile != "" {
 		s.logins = &loginUsers{path: opts.UsersFile}
 	}
@@ -190,6 +190,18 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 			s.Close()
 			return nil, fmt.Errorf("hosted: open %s: %w", name, err)
 		}
+	}
+	if opts.MuseKeyHashFile != "" {
+		var svc *service.Service
+		if opts.MuseLive {
+			t := s.users[strings.ToLower(strings.TrimSpace(opts.Owner))]
+			if t == nil {
+				s.Close()
+				return nil, errors.New("hosted: live Muse delivery needs an existing owner board")
+			}
+			svc = t.svc
+		}
+		s.muse = museHandler(svc)
 	}
 	return s, nil
 }

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/khangpworking/braveduck-cli/internal/service"
+	"github.com/khangpworking/braveduck-cli/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -95,56 +97,78 @@ type museBatch struct {
 	} `json:"posts"`
 }
 
-type museValidation struct {
-	BatchID   string `json:"batch_id"`
-	DryRun    bool   `json:"dry_run"`
-	Complete  bool   `json:"complete"`
-	Validated int    `json:"validated"`
-	Imported  int    `json:"imported"`
-	MarkSeen  bool   `json:"mark_seen"`
-}
-
-// The SDK checks the embedded contract first, including the exact group and URL pattern.
-// This function deliberately has no board, store or scanner handle.
-func validateMuse(_ context.Context, _ *mcp.CallToolRequest, b museBatch) (*mcp.CallToolResult, museValidation, error) {
-	var out museValidation
-	if !b.DryRun {
-		return nil, out, errors.New("live delivery disabled, use dry_run=true and do not mark anything seen")
-	}
+// The SDK enforces the embedded contract before this handler runs.
+func validateMuse(b museBatch) error {
 	if b.Window.To.Sub(b.Window.From) != 24*time.Hour {
-		return nil, out, errors.New("expected a 24-hour window")
+		return errors.New("expected a 24-hour window")
 	}
 	if !b.Complete && strings.TrimSpace(b.Reason) == "" {
-		return nil, out, errors.New("incomplete scan requires a reason")
+		return errors.New("incomplete scan requires a reason")
 	}
 	seen := make(map[string]bool)
 	for i, p := range b.Posts {
 		if p.PublishedAt.Before(b.Window.From) || !p.PublishedAt.Before(b.Window.To) {
-			return nil, out, fmt.Errorf("post %d is outside [from,to)", i+1)
+			return fmt.Errorf("post %d is outside [from,to)", i+1)
 		}
 		if i > 0 && p.PublishedAt.After(b.Posts[i-1].PublishedAt) {
-			return nil, out, errors.New("expected newest posts first")
+			return errors.New("expected newest posts first")
 		}
 		if strings.TrimSpace(p.Text) == "" || len(p.Text) > 20000 {
-			return nil, out, fmt.Errorf("post %d requires nonblank text of at most 20000 UTF-8 bytes", i+1)
+			return fmt.Errorf("post %d requires nonblank text of at most 20000 UTF-8 bytes", i+1)
 		}
 		link := strings.TrimSuffix(p.Permalink, "/")
-		id := strings.TrimLeft(link[strings.LastIndexByte(link, '/')+1:], "0")
-		if id == "" || seen[id] {
-			return nil, out, fmt.Errorf("post %d has an invalid or duplicate post ID", i+1)
+		rawID := link[strings.LastIndexByte(link, '/')+1:]
+		id := strings.TrimLeft(rawID, "0")
+		if id == "" || seen[id] || (!b.DryRun && rawID != id) {
+			return fmt.Errorf("post %d has an invalid or duplicate post ID", i+1)
 		}
 		seen[id] = true
 	}
-	return nil, museValidation{BatchID: b.BatchID, DryRun: true, Complete: b.Complete, Validated: len(seen)}, nil
+	return nil
 }
 
-func museHandler() http.Handler {
+func museHandler(svc *service.Service) http.Handler {
+	description := "Validate a KHU PHỐ FREELANCER batch or heartbeat. Requires dry_run=true. No import or delivery receipt. Never mark posts seen."
+	if svc != nil {
+		description = "Submit a KHU PHỐ FREELANCER batch or heartbeat. dry_run=true only validates. For live delivery use dry_run=false. Only mark items seen when committed=true and the individual result has mark_seen=true. On a lost response retry the identical batch_id and payload."
+	}
+	submit := func(ctx context.Context, _ *mcp.CallToolRequest, b museBatch) (*mcp.CallToolResult, service.MuseReceipt, error) {
+		var zero service.MuseReceipt
+		if err := validateMuse(b); err != nil {
+			return nil, zero, err
+		}
+		if b.DryRun {
+			return nil, service.MuseReceipt{BatchID: b.BatchID, DryRun: true, Complete: b.Complete, Validated: len(b.Posts)}, nil
+		}
+		if svc == nil {
+			return nil, zero, errors.New("live delivery disabled, use dry_run=true and do not mark anything seen")
+		}
+		raw, err := json.Marshal(b)
+		if err != nil {
+			return nil, zero, errors.New("invalid batch")
+		}
+		posts := make([]service.GroupPost, 0, len(b.Posts))
+		for _, p := range b.Posts {
+			posts = append(posts, service.GroupPost{URL: p.Permalink, Text: p.Text})
+		}
+		receipt, err := svc.DeliverMuse(ctx, b.BatchID, sha256.Sum256(raw), b.Complete, b.Reason, posts)
+		switch {
+		case err == nil:
+			return nil, receipt, nil
+		case errors.Is(err, service.ErrMuseConflict), errors.Is(err, service.ErrMuseBlocked):
+			return nil, zero, err
+		case errors.Is(err, store.ErrJobLimit):
+			return nil, zero, errors.New("board full, retain batch and retry after space is available")
+		default:
+			return nil, zero, errors.New("delivery not confirmed, retain batch and retry unchanged")
+		}
+	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "braveduck-muse", Version: "1"}, nil)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "submit_facebook_results",
-		Description: "Validate a KHU PHỐ FREELANCER batch or heartbeat. Requires dry_run=true. No import or delivery receipt. Never mark posts seen.",
+		Description: description,
 		InputSchema: museSchema,
-	}, validateMuse)
+	}, submit)
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	return http.NewCrossOriginProtection().Handler(h)
 }

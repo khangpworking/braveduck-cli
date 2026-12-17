@@ -164,12 +164,7 @@ func (s *Service) IngestGroupPosts(ctx context.Context, key string, posts []Grou
 	if err != nil {
 		return 0, err
 	}
-	var terms []string
-	for _, t := range sets["search_queries"] {
-		if t = strings.TrimSpace(searchFold(t)); t != "" {
-			terms = append(terms, t)
-		}
-	}
+	terms := facebookTerms(sets)
 	if len(terms) == 0 {
 		return 0, nil // nothing to look for yet
 	}
@@ -181,30 +176,9 @@ func (s *Service) IngestGroupPosts(ctx context.Context, key string, posts []Grou
 		posts = posts[:MaxGroupPosts]
 	}
 	for _, p := range posts {
-		src, link, ok := scrape.SupportedLink(p.URL)
-		text := strings.TrimSpace(p.Text)
-		if !ok || src.ID != "facebook" || text == "" {
-			continue // the scanner names the group; a post needs its own Facebook link
-		}
-		if len(text) > maxPostChars {
-			text = text[:maxPostChars]
-		}
-		hay := searchFold(text)
-		matched := false
-		for _, t := range terms {
-			if strings.Contains(hay, t) {
-				matched = true
-				break
-			}
-		}
-		jp := scrape.ParsePost(text)
-		if !matched || !keyword.Filter(keyword.Job{Title: jp.Title, Description: text, Company: jp.Company}, sets).Keep {
+		j, ok := facebookJob(g, sets, terms, p)
+		if !ok {
 			continue
-		}
-		j := jobs.Job{
-			Title: nonEmpty(jp.Title, "Facebook post"), Company: jp.Company, Location: jp.Location,
-			Salary: jp.Salary, URL: link, FullJD: text, DiscoverySource: "facebook",
-			Notes: "From the Facebook group " + nonEmpty(g.Name, g.URL),
 		}
 		if len(board.find(j)) > 0 {
 			continue
@@ -227,3 +201,43 @@ func (s *Service) IngestGroupPosts(ctx context.Context, key string, posts []Grou
 
 // maxPostChars caps one post's text.
 const maxPostChars = 20_000
+
+func facebookTerms(sets keyword.Sets) []string {
+	var terms []string
+	for _, t := range sets["search_queries"] {
+		if t = strings.TrimSpace(searchFold(t)); t != "" {
+			terms = append(terms, t)
+		}
+	}
+	return terms
+}
+
+// facebookJob applies the same matching and keyword rules to both input paths.
+func facebookJob(g FBGroup, sets keyword.Sets, terms []string, p GroupPost) (jobs.Job, bool) {
+	src, link, ok := scrape.SupportedLink(p.URL)
+	text := strings.TrimSpace(p.Text)
+	if !ok || src.ID != "facebook" || text == "" {
+		return jobs.Job{}, false
+	}
+	if len(text) > maxPostChars {
+		text = text[:maxPostChars]
+	}
+	hay := searchFold(text)
+	matched := false
+	for _, t := range terms {
+		if strings.Contains(hay, t) {
+			matched = true
+			break
+		}
+	}
+	jp := scrape.ParsePost(text)
+	if !matched || !keyword.Filter(keyword.Job{Title: jp.Title, Description: text, Company: jp.Company}, sets).Keep {
+		return jobs.Job{}, false
+	}
+	j := jobs.Job{
+		Title: nonEmpty(jp.Title, "Facebook post"), Company: jp.Company, Location: jp.Location,
+		Salary: jp.Salary, URL: link, FullJD: text, DiscoverySource: "facebook",
+		Notes: "From the Facebook group " + nonEmpty(g.Name, g.URL),
+	}
+	return j, true
+}

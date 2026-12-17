@@ -223,3 +223,116 @@ func TestMuseStreamableHTTP(t *testing.T) {
 		}
 	}
 }
+
+func TestMuseLiveOwnerOnly(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("TYPESAFE_API_KEY", "")
+	ctx := t.Context()
+	dir := t.TempDir()
+	key := "muse_" + strings.Repeat("c", 64)
+	path := filepath.Join(t.TempDir(), "digest")
+	if err := os.WriteFile(path, []byte(fmt.Sprintf("%x", sha256.Sum256([]byte(key)))), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f := newFakeAccess(t)
+	ctx = oidc.ClientContext(ctx, f.Client())
+	opts := Options{Dir: dir, Owner: "Alice", MaxUsers: 2, AccessTeam: f.URL, AccessAUD: "board-aud", MuseLive: true, MuseKeyHashFile: path}
+	if s, err := New(ctx, opts); err == nil {
+		s.Close()
+		t.Fatal("accepted missing owner")
+	}
+	for _, name := range []string{"alice", "bob"} {
+		if err := os.Mkdir(filepath.Join(dir, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := New(ctx, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, tn := range s.users {
+		if _, _, err := tn.svc.FollowGroup(ctx, "https://facebook.com/groups/"+service.MuseGroup+"/"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tn.svc.SetLeadCheck(ctx, "facebook", false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tn.st.AddKeywords(ctx, "search_queries", []string{"developer"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ts := httptest.NewServer(s)
+	defer ts.Close()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-muse", Version: "1"}, nil)
+	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: ts.URL + musePath, HTTPClient: &http.Client{Transport: withKey{key}}, MaxRetries: -1}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	tools, err := session.ListTools(ctx, nil)
+	if err != nil || len(tools.Tools) != 1 || !strings.Contains(tools.Tools[0].Description, "committed=true") {
+		t.Fatalf("unexpected tools %v %v", tools, err)
+	}
+	raw, err := os.ReadFile("testdata/muse.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var args map[string]any
+	if err := json.Unmarshal(raw, &args); err != nil {
+		t.Fatal(err)
+	}
+	p := args["posts"].([]any)[0].(map[string]any)
+	p["text"] = "Tuyển Developer tại Đà Nẵng"
+	call := func(fail bool) map[string]any {
+		t.Helper()
+		res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "submit_facebook_results", Arguments: args})
+		if err != nil || res.IsError != fail {
+			t.Fatalf("call %+v %v", res, err)
+		}
+		if fail {
+			return nil
+		}
+		return res.StructuredContent.(map[string]any)
+	}
+	if r := call(false); r["mark_seen"] != false || r["committed"] != nil {
+		t.Fatal(r)
+	}
+	args["dry_run"] = false
+	args["batch_id"] = "live_test_01"
+	call(true)
+	for _, tn := range s.users {
+		if _, err := tn.svc.SetGroupStatus(ctx, service.MuseGroup, "KHU PHỐ FREELANCER", service.FBPublic, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := call(false)
+	if first["committed"] != true || first["imported"] != float64(1) || first["mark_seen"] != true {
+		t.Fatal(first)
+	}
+	if again := call(false); !reflect.DeepEqual(again, first) {
+		t.Fatal(again)
+	}
+	p["text"] = "Tuyển Developer tại Hà Nội"
+	call(true)
+	args["batch_id"] = "live_test_02"
+	if dup := call(false); dup["imported"] != float64(0) || dup["mark_seen"] != true {
+		t.Fatal(dup)
+	}
+	args["batch_id"] = "live_test_03"
+	args["posts"] = []any{}
+	args["complete"] = false
+	args["reason"] = "rate_limited"
+	if empty := call(false); empty["committed"] != true || empty["complete"] != false || empty["mark_seen"] != false || empty["imported"] != float64(0) {
+		t.Fatal(empty)
+	}
+	for name, tn := range s.users {
+		jobs, err := tn.svc.ListJobs(ctx, service.ListFilter{})
+		if err != nil || len(jobs) != map[string]int{"alice": 1, "bob": 0}[name] {
+			t.Fatalf("%s jobs %v %v", name, jobs, err)
+		}
+		if _, ok, err := tn.st.Setting(ctx, "muse.receipt.v1.live_test_03"); err != nil || ok != (name == "alice") {
+			t.Fatalf("%s heartbeat %v %v", name, ok, err)
+		}
+	}
+}

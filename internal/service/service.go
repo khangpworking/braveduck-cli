@@ -57,6 +57,7 @@ type Service struct {
 	reg         companyFinder  // see SetCompanyRegister
 	distRunning atomic.Bool    // an UpdateDistances pass is running
 	coRunning   atomic.Bool    // an UpdateCompanies pass is running
+	museMu      sync.Mutex     // serialize retries before lead checks
 	jevMu       sync.Mutex     // makes checking and counting a Jev call one step
 	syncTurn    chan struct{}  // one TopCV sync at a time (takeSyncTurn)
 	paused      func() bool    // see SetSchedulerPaused
@@ -276,6 +277,19 @@ func (s *Service) addQuiet(ctx context.Context, j jobs.Job) (jobs.Job, error) {
 // save applies the rules every new job gets and stores it. leadCheck runs the
 // Jev lead check for the sources it's on for.
 func (s *Service) save(ctx context.Context, j jobs.Job, leadCheck bool) (jobs.Job, error) {
+	j = s.prepareJob(ctx, j, leadCheck)
+	id, err := s.st.AddWithLimit(ctx, j, s.now(), s.maxJobs)
+	if errors.Is(err, store.ErrJobLimit) {
+		return jobs.Job{}, fmt.Errorf("%w: the board is full (%d jobs) — delete some old ones first", ErrInvalid, s.maxJobs)
+	}
+	if err != nil {
+		return jobs.Job{}, err
+	}
+	return s.st.Get(ctx, id)
+}
+
+// prepareJob may call the configured lead checker. Keep it outside database transactions.
+func (s *Service) prepareJob(ctx context.Context, j jobs.Job, leadCheck bool) jobs.Job {
 	j.Status = jobs.StageSaved
 	j.ScoreStatus = jobs.ScorePending // waiting for a rater
 	if j.DiscoverySource == "" && j.URL != "" {
@@ -299,14 +313,7 @@ func (s *Service) save(ctx context.Context, j jobs.Job, leadCheck bool) (jobs.Jo
 		}
 	}
 
-	id, err := s.st.AddWithLimit(ctx, j, s.now(), s.maxJobs)
-	if errors.Is(err, store.ErrJobLimit) {
-		return jobs.Job{}, fmt.Errorf("%w: the board is full (%d jobs) — delete some old ones first", ErrInvalid, s.maxJobs)
-	}
-	if err != nil {
-		return jobs.Job{}, err
-	}
-	return s.st.Get(ctx, id)
+	return j
 }
 
 // SetMaxJobs caps the jobs on this board (a shared server's disk is

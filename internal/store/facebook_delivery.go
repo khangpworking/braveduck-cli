@@ -1,0 +1,112 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/khangpworking/braveduck-cli/internal/core/jobs"
+	"github.com/khangpworking/braveduck-cli/internal/core/keyword"
+)
+
+// ErrDeliveryChanged means a board edit raced the preliminary checks.
+var ErrDeliveryChanged = errors.New("Facebook delivery conditions changed")
+
+// FBDelivery describes the inputs used to prepare jobs outside the write lock.
+// The receipt is small, namespaced board metadata. It contains no post text.
+type FBDelivery struct {
+	Group         string
+	Keywords      keyword.Sets
+	SourceSetting string
+	SourceValue   string
+	Jobs          []jobs.Job
+	Limit         int
+	Now           time.Time
+	ReceiptKey    string
+	Receipt       string
+}
+
+// CommitFBDelivery stores the jobs and receipt together. Reserving the receipt
+// first takes SQLite's writer lock, even across different server processes.
+// A concurrent retry returns the existing record for the caller to authenticate.
+func (s *Store) CommitFBDelivery(ctx context.Context, d FBDelivery, checkDuplicates func([]jobs.Job) bool) (existing string, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO NOTHING", d.ReceiptKey, d.Receipt)
+	if err != nil {
+		return "", err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return "", err
+	}
+	if n == 0 {
+		err = tx.QueryRowContext(ctx, "SELECT value FROM settings WHERE key=?", d.ReceiptKey).Scan(&existing)
+		return existing, err
+	}
+	var enabled bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM fb_groups WHERE group_key=? AND visibility='public' AND paused=0)
+    AND COALESCE((SELECT value FROM settings WHERE key=?),'')=?`, d.Group, d.SourceSetting, d.SourceValue).Scan(&enabled)
+	if err != nil {
+		return "", err
+	}
+	if !enabled {
+		return "", ErrDeliveryChanged
+	}
+	if d.Keywords != nil {
+		rows, err := tx.QueryContext(ctx, "SELECT list_key,term FROM keyword_terms ORDER BY list_key,term")
+		if err != nil {
+			return "", err
+		}
+		defer rows.Close()
+		counts := map[string]int{}
+		for rows.Next() {
+			var k, v string
+			if err := rows.Scan(&k, &v); err != nil {
+				return "", err
+			}
+			if counts[k] >= len(d.Keywords[k]) || d.Keywords[k][counts[k]] != v {
+				return "", ErrDeliveryChanged
+			}
+			counts[k]++
+		}
+		if err := rows.Err(); err != nil {
+			return "", err
+		}
+		for k, terms := range d.Keywords {
+			if counts[k] != len(terms) {
+				return "", ErrDeliveryChanged
+			}
+		}
+	}
+	if checkDuplicates != nil {
+		rows, err := tx.QueryContext(ctx, `SELECT id,title,company,COALESCE(url,''),COALESCE(jd_full,''),status FROM jobs`)
+		if err != nil {
+			return "", err
+		}
+		defer rows.Close()
+		var all []jobs.Job
+		for rows.Next() {
+			var j jobs.Job
+			if err := rows.Scan(&j.ID, &j.Title, &j.Company, &j.URL, &j.FullJD, &j.Status); err != nil {
+				return "", err
+			}
+			all = append(all, j)
+		}
+		if err := rows.Err(); err != nil {
+			return "", err
+		}
+		if !checkDuplicates(all) {
+			return "", ErrDeliveryChanged
+		}
+	}
+	for _, j := range d.Jobs {
+		if _, err := insertJob(ctx, tx, j, d.Now, d.Limit); err != nil {
+			return "", err
+		}
+	}
+	return "", tx.Commit()
+}

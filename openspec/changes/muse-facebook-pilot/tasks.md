@@ -7,6 +7,6 @@
 
 ## 2. Owner decisions and pilot
 
-- [ ] 2.1 Owner reviews the proposed rule and approves a dry-run deployment.
-- [ ] 2.2 Deploy the pilot, verify the public challenge and provision a dedicated key securely.
-- [ ] 2.3 Verify discovery and synthetic delivery from Muse. Keep scheduling off.
+- [x] 2.1 Owner reviews the proposed rule and approves a dry-run deployment.
+- [x] 2.2 Deploy the pilot, verify the public challenge and provision a dedicated key securely.
+- [x] 2.3 Verify discovery and synthetic delivery from Muse. Keep scheduling off.
