@@ -150,7 +150,14 @@ function EditorBody({ job, close, registerClose }: {
   }
 
   useEffect(() => {
-    if (source) load(source).catch(e => toast.error(err(e)))
+    if (source) load(source).catch(e => {
+      if (source === 'current') {
+        setSource(null)
+        toast.error(t('Could not load the current CV. Retry or choose another starting point.'))
+      } else {
+        toast.error(err(e))
+      }
+    })
     return () => saver.current?.dispose()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source])

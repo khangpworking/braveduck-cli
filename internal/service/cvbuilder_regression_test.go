@@ -388,6 +388,9 @@ func TestIncompleteRestoreNeverReadsOldDataDir(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if _, err := s.JobCVDraft(ctx, id, "current"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("current version missing after restore: got %v, want ErrNotFound", err)
+	}
 	if md, _, err := s.CV(ctx, id); err == nil || strings.Contains(md, "DifferentOldFile") {
 		t.Errorf("CV() = %q, %v; want a clear error, never the old file", md, err)
 	}

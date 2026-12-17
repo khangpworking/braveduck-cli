@@ -254,3 +254,37 @@ func TestAppCVSaveVersionLostResponseRetry(t *testing.T) {
 		t.Fatalf("v2=%q err=%v, want Beta", version.Basics.Name, err)
 	}
 }
+
+// A missing legacy file must not silently substitute the master. Keep
+// the source picker usable so the user can choose it explicitly.
+func TestAppCVCurrentMissingAfterRestore(t *testing.T) {
+	ctx := context.Background()
+	page, svc := settingsApp(t, []jobs.Job{{Title: "Go engineer", Company: "Duck Co", Status: "saved", URL: "https://example.com/job"}}, 1280, func(svc *service.Service) {
+		m, err := svc.MasterCV(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Document.Basics.Name = "Master only"
+		if _, err := svc.SaveMasterCV(ctx, m.Document, 0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.SubmitCV(ctx, 1, "# Tailored CV\n\nPreviously reviewed experience and qualifications for the role."); err != nil {
+			t.Fatal(err)
+		}
+		svc.SetDataDir(t.TempDir())
+	})
+	page = page.Timeout(15 * time.Second)
+	clickText(page, "button", "CV and email for this job")
+	clickText(page, "button", "Tailor CV")
+	page.MustElementR("[role=dialog] h2", "^Tailor CV$")
+	tap(page, "[role=dialog] button", "^Current version$")
+	toastSays(page, "Could not load the current CV")
+	if d := draftState(t, svc); d.Exists || d.CurrentVersion != 1 {
+		t.Fatal("failed read changed the draft or version")
+	}
+	tap(page, "[role=dialog] button", "^My master CV$")
+	name := page.MustElementR("[role=dialog] label", "Full name").MustElement("input")
+	if got := name.MustProperty("value").String(); got != "Master only" {
+		t.Fatalf("explicit master selection returned %q", got)
+	}
+}

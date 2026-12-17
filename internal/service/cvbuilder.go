@@ -123,15 +123,15 @@ func (s *Service) JobCVDraft(ctx context.Context, id int64, source string) (CVDo
 	case "blank":
 		d = cvdoc.Blank()
 	case "current":
-		d, err = s.versionDocument(ctx, j, j.CVVersion)
-		if err != nil {
-			// No committed version: fall back to the master, then blank.
-			m, merr := s.MasterCV(ctx)
-			if merr != nil {
-				return CVDocState{}, merr
+		if j.CVVersion > 0 {
+			d, err = s.versionDocument(ctx, j, j.CVVersion)
+			if err != nil {
+				return CVDocState{}, err
 			}
-			d = m.Document
+			break
 		}
+		// Only a job with no committed version may start from the master here.
+		fallthrough
 	default: // "master"
 		m, merr := s.MasterCV(ctx)
 		if merr != nil {
