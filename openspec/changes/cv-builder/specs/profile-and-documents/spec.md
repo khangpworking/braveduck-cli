@@ -33,9 +33,10 @@ For a job, braveduck SHALL give the user's AI a brief (profile, job, instruction
 ### Requirement: R-DOC07 Master CV and job copies
 A user SHALL be able to create and edit a structured master CV in the
 board without an uploaded file, a profile, a job, or a model key, and
-to tailor a separate copy for a job. Editing the master, a job copy,
-or the uploaded base file (R-DOC02) MUST NOT rewrite any of the
-others, the rating profile, or a submitted version.
+tailor a separate copy for a job. Editing the master, a job copy, or
+an import review MUST NOT rewrite any of the others, the rating
+profile, the uploaded base file, or a submitted version. Uploading or
+replacing the base file still follows R-DOC02 ("About me" update).
 
 #### Scenario: New user, no upload
 - **WHEN** a user with no uploaded CV opens My CV and chooses Create CV
@@ -131,6 +132,36 @@ committed version, never an unsaved draft.
   same stable request ID
 - **THEN** the retry returns the originally created version instead
   of a duplicate or a conflict, and consumes no extra version slot
+
+#### Scenario: Editing while Save version is in flight
+- **WHEN** the user presses Save version and then edits, undoes, redoes
+  or restores content before the commit is sent
+- **THEN** no version is frozen from the newer content: the commit is
+  cancelled, the newest edits stay autosaved as a draft, and the user
+  is told to review them and save a version again; a version is created
+  only by that explicit new save
+
+#### Scenario: Lost-response retry shows the real snapshot
+- **WHEN** a Save version commit succeeds but its response is lost, the
+  draft is edited further, and Save version is pressed again with the
+  same stable request ID
+- **THEN** the user is told that version was already saved and their
+  newest edits are still a draft, the difference warning is judged
+  against the server-returned snapshot of the current version (which
+  may be a newer version someone else committed), and the next version
+  is created only by a further explicit Save version; if the snapshot
+  cannot be read, the draft is never claimed to match it
+
+#### Scenario: Incomplete restore never reads the old location
+- **WHEN** the data directory is moved or restored without a committed
+  CV file (or the uploaded base file), and a different file now sits at
+  the stored old path
+- **THEN** reading that CV, its brief, its PDF and assisted apply fail
+  with a clear error, and the base CV reports as absent — nothing is
+  read, rendered, renamed or removed outside the configured data
+  directory, including by a pending-upload journal recorded before the
+  move; when the file is present in the new directory it is used,
+  whether or not the old path still exists
 
 #### Scenario: Blank draft cannot be committed
 - **WHEN** Save version is pressed on a draft with no visible

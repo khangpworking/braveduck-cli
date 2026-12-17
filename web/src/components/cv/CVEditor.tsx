@@ -93,6 +93,9 @@ function EditorBody({ job, close, registerClose }: {
   const contentGen = useRef(0)
   const pdfUrlRef = useRef('')
   const committedToken = useRef(0)
+  // The newest editor content, for judging a commit response that lands
+  // after further edits (the closure's doc is the click-time one).
+  const docRef = useRef<CVDocument | null>(null)
   const [, force] = useState(0)
 
   const clearResults = useCallback(() => {
@@ -117,6 +120,7 @@ function EditorBody({ job, close, registerClose }: {
     setJsonImport(null)
     setJsonError('')
     setState(out)
+    docRef.current = out.document
     setDoc(out.document)
     history.current = new History()
     saver.current?.dispose()
@@ -167,6 +171,7 @@ function EditorBody({ job, close, registerClose }: {
 
   const applyDoc = (next: CVDocument) => {
     clearResults()
+    docRef.current = next
     setDoc(next)
     saver.current?.edit(next)
     force(n => n + 1)
@@ -252,6 +257,12 @@ function EditorBody({ job, close, registerClose }: {
       toast.error(t('This CV was changed in another tab or by your AI. Reload to see the saved copy, or download yours first.'))
       return
     }
+    // Save version is bound to the content at click time. Any change
+    // while the draft flushes — typing, undo/redo, restore, import —
+    // bumps the content generation and cancels the commit: the newest
+    // edits stay autosaved as a draft for re-review, and are never
+    // silently frozen into a version chosen for older content.
+    const genAtClick = contentGen.current
     saverNow.edit(doc)
     // Flush first, then commit exactly the draft revision the server last
     // acknowledged, so a newer draft from another tab cannot be committed
@@ -262,17 +273,59 @@ function EditorBody({ job, close, registerClose }: {
       toast.error(t('Save the draft first, then save a version.'))
       return
     }
+    if (contentGen.current !== genAtClick) {
+      toast.error(t('The CV changed while saving, so no version was saved. Your newest edits are kept as a draft — review them and save a version again.'))
+      return
+    }
     const draftRevision = saverNow.revision
     try {
       const out = await commitDraft(job.id, state.current_version, requestId.current, draftRevision)
       requestId.current = newId('commit')
       committedToken.current += 1
-      setCommitted({ version: out.version, document: structuredClone(doc) })
-      setCommittedUnknown(false)
-      setState(s => (s ? { ...s, current_version: out.version, base_version: out.version } : s))
+      // Judge what is committed from the server's snapshot, never from
+      // the editor: on a retry after a lost response this request froze
+      // older content, and someone else may have committed a newer
+      // version since. Compare against the current version's snapshot.
+      const currentVersion = out.current_version || out.version
+      let committedDoc: CVDocument | null = out.document ?? null
+      let unknown = !committedDoc
+      if (currentVersion !== out.version) {
+        try {
+          committedDoc = (await getVersion(job.id, currentVersion)).document
+          unknown = false
+        } catch {
+          committedDoc = null
+          unknown = true
+        }
+      }
+      if (committedDoc && !unknown) {
+        setCommitted({ version: currentVersion, document: committedDoc })
+        setCommittedUnknown(false)
+      } else {
+        // Never claim the draft matches a snapshot we could not read.
+        setCommitted(null)
+        setCommittedUnknown(true)
+      }
+      setState(s => (s ? { ...s, current_version: currentVersion, base_version: currentVersion } : s))
       jobChanged(qc, job.id)
       void qc.invalidateQueries({ queryKey: ['cv-versions', job.id] })
-      toast.success(t('Version {n} saved.', { n: out.version }))
+      const latest = docRef.current ?? doc
+      const differs = unknown || !committedDoc || !sameDocument(committedDoc, latest)
+      if (unknown) {
+        toast.error(t('Version {n} saved, but its content could not be confirmed. Review the committed version before applying.', { n: out.version }))
+      } else if (out.replayed && currentVersion !== out.version && differs) {
+        toast.success(t('Version {n} was already saved, and version {m} is now current. Your newest edits are still a draft — save a new version when you are ready.', { n: out.version, m: currentVersion }))
+      } else if (out.replayed && differs) {
+        toast.success(t('Version {n} was already saved. Your newest edits are still a draft — save a new version when you are ready.', { n: out.version }))
+      } else if (out.replayed && currentVersion !== out.version) {
+        toast.success(t('Version {n} was already saved, and version {m} is now current.', { n: out.version, m: currentVersion }))
+      } else if (out.replayed) {
+        toast.success(t('Version {n} was already saved.', { n: out.version }))
+      } else if (differs) {
+        toast.success(t('Version {n} saved. Your newest edits are still a draft — save a new version when you are ready.', { n: out.version }))
+      } else {
+        toast.success(t('Version {n} saved.', { n: out.version }))
+      }
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         // The draft moved on elsewhere; keep this draft as it is.

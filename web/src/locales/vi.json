@@ -816,5 +816,12 @@
   "Import from uploaded CV": "Nhập từ CV đã tải lên",
   "Imported from your uploaded CV — review it before saving a version.": "Đã nhập từ CV bạn đã tải lên — hãy kiểm tra lại trước khi lưu phiên bản.",
   "Text extracted from PDF (ATS check)": "Văn bản trích từ PDF (kiểm tra ATS)",
-  "This is the text read back from the exported PDF, in reading order. It is a check only, with no guarantee of hiring-system acceptance.": "Đây là văn bản đọc lại từ PDF đã xuất, theo thứ tự đọc. Chỉ để kiểm tra, không đảm bảo hệ thống tuyển dụng sẽ chấp nhận."
+  "This is the text read back from the exported PDF, in reading order. It is a check only, with no guarantee of hiring-system acceptance.": "Đây là văn bản đọc lại từ PDF đã xuất, theo thứ tự đọc. Chỉ để kiểm tra, không đảm bảo hệ thống tuyển dụng sẽ chấp nhận.",
+  "The CV changed while saving, so no version was saved. Your newest edits are kept as a draft — review them and save a version again.": "CV đã thay đổi trong lúc lưu nên chưa lưu phiên bản nào. Thay đổi mới nhất của bạn vẫn được giữ làm bản nháp — hãy xem lại rồi lưu phiên bản lần nữa.",
+  "Version {n} saved, but its content could not be confirmed. Review the committed version before applying.": "Đã lưu phiên bản {n} nhưng không xác nhận được nội dung của nó. Hãy xem lại phiên bản đã lưu trước khi ứng tuyển.",
+  "Version {n} was already saved, and version {m} is now current. Your newest edits are still a draft — save a new version when you are ready.": "Phiên bản {n} đã được lưu trước đó, và phiên bản {m} hiện là bản hiện hành. Thay đổi mới nhất của bạn vẫn là bản nháp — hãy lưu phiên bản mới khi bạn sẵn sàng.",
+  "Version {n} was already saved. Your newest edits are still a draft — save a new version when you are ready.": "Phiên bản {n} đã được lưu trước đó. Thay đổi mới nhất của bạn vẫn là bản nháp — hãy lưu phiên bản mới khi bạn sẵn sàng.",
+  "Version {n} was already saved.": "Phiên bản {n} đã được lưu trước đó.",
+  "Version {n} saved. Your newest edits are still a draft — save a new version when you are ready.": "Đã lưu phiên bản {n}. Thay đổi mới nhất của bạn vẫn là bản nháp — hãy lưu phiên bản mới khi bạn sẵn sàng.",
+  "Version {n} was already saved, and version {m} is now current.": "Phiên bản {n} đã được lưu trước đó, và phiên bản {m} hiện là bản hiện hành."
 }

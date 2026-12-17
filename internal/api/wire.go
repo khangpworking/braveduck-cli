@@ -188,10 +188,18 @@ type CVCommitRequest struct {
 	RequestID       string `json:"request_id"`
 }
 
-// CVCommitReply is the job after a commit and the version created.
+// CVCommitReply is a commit's outcome: the version this request created
+// (or originally created, on a retry after a lost response), that
+// version's exact snapshot, the job's current version now (possibly
+// newer, if someone else committed since), and whether this was a replay.
+// The board judges the difference warning from this snapshot, never from
+// the editor's current content.
 type CVCommitReply struct {
-	Job     jobs.Job `json:"job"`
-	Version int      `json:"version"`
+	Job            jobs.Job       `json:"job"`
+	Version        int            `json:"version"`
+	CurrentVersion int            `json:"current_version"`
+	Document       cvdoc.Document `json:"document"`
+	Replayed       bool           `json:"replayed"`
 }
 
 // CVVersionReply is one committed version's document and metadata.

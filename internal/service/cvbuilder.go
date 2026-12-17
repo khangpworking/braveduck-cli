@@ -161,20 +161,17 @@ func (s *Service) SaveJobCVDraft(ctx context.Context, id int64, d cvdoc.Document
 }
 
 // resolveDataPath re-anchors a stored absolute path (CV files record
-// theirs) to this data directory: <data dir>/<subdir>/<basename> wins
-// whenever it exists, even if the stored (old) location still exists too —
-// after a move or restore the current data directory is the truth, and the
-// old copy may be stale. The stored path is only the fallback for a file
-// that is not in this data directory at all.
+// theirs) to this data directory: <data dir>/<subdir>/<basename>. When a
+// data directory is configured it is the only place read — after a move
+// or an incomplete restore, a file missing here is missing, and whatever
+// now sits at the stored (old) location is never read in its place: it
+// may be a different CV entirely. Only with no data directory configured
+// at all is the stored path used as recorded.
 func (s *Service) resolveDataPath(path, subdir string) string {
 	if path == "" || s.profilePath == "" {
 		return path
 	}
-	alt := filepath.Join(filepath.Dir(s.profilePath), subdir, filepath.Base(path))
-	if _, err := os.Stat(alt); err == nil {
-		return alt
-	}
-	return path
+	return filepath.Join(filepath.Dir(s.profilePath), subdir, filepath.Base(path))
 }
 
 // versionDocument loads a committed version as a structured document: the
@@ -287,6 +284,21 @@ func hasVisibleCVContent(d cvdoc.Document) bool {
 	return false
 }
 
+// CVCommitResult is a commit's outcome: the version this request created
+// (or, on a retry after a lost response, originally created), that
+// version's exact snapshot document, the job's current version now —
+// which may be newer, if someone else committed since — and whether this
+// call was a replay of an earlier commit. Callers must judge "what is
+// committed" from Document/CurrentVersion, never from editor content,
+// which may have moved on since the click.
+type CVCommitResult struct {
+	Job            jobs.Job       `json:"job"`
+	Version        int            `json:"version"`
+	CurrentVersion int            `json:"current_version"`
+	Document       cvdoc.Document `json:"document"`
+	Replayed       bool           `json:"replayed"`
+}
+
 // CommitCVDraft freezes the job's saved draft as the next version.
 // expectedCurrent is the committed version the user reviewed and
 // draftRevision is the revision of the draft they reviewed; both are
@@ -298,16 +310,24 @@ func hasVisibleCVContent(d cvdoc.Document) bool {
 // edited after the commit. A draft with no visible content is refused
 // (ErrInvalid) without consuming a version.
 func (s *Service) CommitCVDraft(ctx context.Context, id int64, expectedCurrent int, draftRevision int64, requestID string) (jobs.Job, int, error) {
+	res, err := s.CommitCVDraftResult(ctx, id, expectedCurrent, draftRevision, requestID)
+	return res.Job, res.Version, err
+}
+
+// CommitCVDraftResult is CommitCVDraft with the full result (snapshot,
+// current version, replayed flag) for callers that show the user what is
+// actually committed.
+func (s *Service) CommitCVDraftResult(ctx context.Context, id int64, expectedCurrent int, draftRevision int64, requestID string) (CVCommitResult, error) {
 	j, err := s.GetJob(ctx, id)
 	if err != nil {
-		return jobs.Job{}, 0, err
+		return CVCommitResult{}, err
 	}
 	if s.profilePath == "" {
-		return jobs.Job{}, 0, errors.New("no data dir configured")
+		return CVCommitResult{}, errors.New("no data dir configured")
 	}
 	dir := filepath.Join(filepath.Dir(s.profilePath), "cvs")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return jobs.Job{}, 0, err
+		return CVCommitResult{}, err
 	}
 	job, version, created, err := s.st.SaveCVSnapshot(ctx, id, maxCVVersions, s.now(),
 		expectedCurrent, draftRevision, requestID, cvdoc.RendererRevision,
@@ -330,19 +350,28 @@ func (s *Service) CommitCVDraft(ctx context.Context, id int64, expectedCurrent i
 			return raw, path, nil
 		})
 	if errors.Is(err, store.ErrCVLimit) {
-		return jobs.Job{}, 0, fmt.Errorf("%w: this job already has %d CV versions", ErrInvalid, maxCVVersions)
+		return CVCommitResult{}, fmt.Errorf("%w: this job already has %d CV versions", ErrInvalid, maxCVVersions)
 	}
 	if errors.Is(err, store.ErrCVDraftMissing) {
-		return jobs.Job{}, 0, fmt.Errorf("%w: save the draft before saving a version", ErrInvalid)
+		return CVCommitResult{}, fmt.Errorf("%w: save the draft before saving a version", ErrInvalid)
 	}
 	if err != nil {
-		return jobs.Job{}, 0, notFound(err)
+		return CVCommitResult{}, notFound(err)
 	}
 	if created {
 		s.logEvent(ctx, "added", fmt.Sprintf("Tailored CV v%d for %q", version, j.Title))
 	}
 	decorate(&job, s.now(), s.maxKM(ctx))
-	return job, version, nil
+	// The exact snapshot this request froze, read back from the store:
+	// on a replay the editor may hold newer edits, and the current
+	// version may be someone else's newer commit — neither is this
+	// version's content.
+	doc, err := s.versionDocument(ctx, job, version)
+	if err != nil {
+		return CVCommitResult{}, err
+	}
+	return CVCommitResult{Job: job, Version: version, CurrentVersion: job.CVVersion,
+		Document: doc, Replayed: !created}, nil
 }
 
 // writeFileAtomic writes via a private temp file and rename, so a crash
@@ -469,6 +498,9 @@ func (s *Service) JobCVPDF(ctx context.Context, id int64, version int) ([]byte, 
 	}
 	path := s.resolveDataPath(j.CVPath, "cvs")
 	if version != j.CVVersion {
+		if s.profilePath == "" {
+			return nil, j, errors.New("no data dir configured")
+		}
 		path = filepath.Join(filepath.Dir(s.profilePath), "cvs", fmt.Sprintf("job-%d-v%d.md", id, version))
 	}
 	b, err := os.ReadFile(path)

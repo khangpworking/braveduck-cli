@@ -160,3 +160,51 @@ func TestImportCVJSONRoundTripAndRejections(t *testing.T) {
 		t.Fatalf("master after imports = %+v, want untouched Keeper rev 1", state)
 	}
 }
+
+// The commit reply carries the exact snapshot, the current version and
+// the replayed flag, so the board can judge the difference warning from
+// the server's version — a lost-response retry after further edits (and
+// after a newer commit) still reports the originally frozen content.
+func TestCommitReplyCarriesSnapshotAndReplay(t *testing.T) {
+	ts, st := newTestServer(t)
+	j, err := st.Add(context.Background(), jobs.Job{Title: "Go", Company: "Duck"}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := fmt.Sprintf("%s/api/jobs/%d/cv", ts.URL, j)
+	save := func(rev int, name string) {
+		body := strings.Replace(builderDocJSON(name), `"revision":0`, fmt.Sprintf(`"revision":%d`, rev), 1)
+		if resp := do(t, http.MethodPut, base+"/draft", body); resp.StatusCode != 200 {
+			t.Fatalf("draft save %s = %d", name, resp.StatusCode)
+		}
+	}
+	commit := func(body string) CVCommitReply {
+		resp := do(t, http.MethodPost, base+"/commit", body)
+		var reply CVCommitReply
+		json.NewDecoder(resp.Body).Decode(&reply)
+		if resp.StatusCode != 200 {
+			t.Fatalf("commit %s = %d %+v", body, resp.StatusCode, reply)
+		}
+		return reply
+	}
+	save(0, "Alpha")
+	reply := commit(`{"expected_current":0,"draft_revision":1,"request_id":"req-alpha"}`)
+	if reply.Version != 1 || reply.CurrentVersion != 1 || reply.Replayed ||
+		reply.Document.Basics.Name != "Alpha" {
+		t.Fatalf("commit reply = %+v", reply)
+	}
+	save(1, "Beta")
+	reply = commit(`{"expected_current":1,"draft_revision":2,"request_id":"req-beta"}`)
+	if reply.Version != 2 || reply.CurrentVersion != 2 || reply.Replayed ||
+		reply.Document.Basics.Name != "Beta" {
+		t.Fatalf("second commit reply = %+v", reply)
+	}
+	// Lost-response retry of the first commit: original snapshot, newer
+	// current version, replayed — no duplicate version.
+	reply = commit(`{"expected_current":0,"draft_revision":1,"request_id":"req-alpha"}`)
+	if reply.Version != 1 || reply.CurrentVersion != 2 || !reply.Replayed ||
+		reply.Document.Basics.Name != "Alpha" {
+		t.Fatalf("replay reply = v%d current=v%d replayed=%v doc=%q",
+			reply.Version, reply.CurrentVersion, reply.Replayed, reply.Document.Basics.Name)
+	}
+}

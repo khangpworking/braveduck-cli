@@ -311,3 +311,181 @@ func TestCVBriefMovedDataDirOldCopyStillExists(t *testing.T) {
 		t.Errorf("after move CVBrief.Previous = %q, want the CV from the new data dir", brief.Previous)
 	}
 }
+
+// --- Review e10e9b4 regressions ---
+
+// The commit result carries the exact snapshot, the current version and
+// the replayed flag: a retry after a lost response (even after someone
+// else committed a newer version) reports the originally frozen content,
+// never the editor's newer draft.
+func TestCommitResultSnapshotReplayAndCurrent(t *testing.T) {
+	s, id := docSvc(t)
+	ctx := context.Background()
+	if _, err := s.SaveJobCVDraft(ctx, id, builderDoc("Alpha"), 0); err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.CommitCVDraftResult(ctx, id, 0, 1, "req-alpha")
+	if err != nil || res.Version != 1 || res.CurrentVersion != 1 || res.Replayed ||
+		res.Document.Basics.Name != "Alpha" {
+		t.Fatalf("commit = %+v, %v", res, err)
+	}
+	if _, err := s.SaveJobCVDraft(ctx, id, builderDoc("Beta"), 1); err != nil {
+		t.Fatal(err)
+	}
+	res, err = s.CommitCVDraftResult(ctx, id, 1, 2, "req-beta")
+	if err != nil || res.Version != 2 || res.CurrentVersion != 2 || res.Replayed ||
+		res.Document.Basics.Name != "Beta" {
+		t.Fatalf("second commit = %+v, %v", res, err)
+	}
+	// Lost-response retry of the first commit, after v2 exists.
+	res, err = s.CommitCVDraftResult(ctx, id, 0, 1, "req-alpha")
+	if err != nil || res.Version != 1 || res.CurrentVersion != 2 || !res.Replayed ||
+		res.Document.Basics.Name != "Alpha" {
+		t.Fatalf("replay = v%d current=v%d replayed=%v doc=%q, %v; want v1 Alpha, current v2, replayed",
+			res.Version, res.CurrentVersion, res.Replayed, res.Document.Basics.Name, err)
+	}
+	if versions, err := s.CVVersions(ctx, id); err != nil || len(versions) != 2 {
+		t.Fatalf("replay consumed a version: %+v, %v", versions, err)
+	}
+}
+
+// An incomplete restore — the job record and settings arrived in the new
+// data directory, the companion files did not, and different files now
+// sit at the old paths — must read nothing from the old location: CV(),
+// the brief, the legacy version document/PDF and assisted apply all fail
+// clearly, and the uploaded base CV reports as absent instead of reading
+// the old file.
+func TestIncompleteRestoreNeverReadsOldDataDir(t *testing.T) {
+	s, id := docSvc(t)
+	ctx := context.Background()
+	base, err := s.UploadCV(ctx, "base.md", []byte(cvMD), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := s.SubmitCV(ctx, id, "# Original\n\nAn engineering position working in a local test environment.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := t.TempDir()
+	if err := os.Mkdir(filepath.Join(restored, "cvs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(restored, "cv"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// The profile is restored (the brief needs it); the CV files are not.
+	profile, err := os.ReadFile(s.profilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(restored, "profile.md"), profile, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.SetDataDir(restored)
+	// Different content now occupies both old paths.
+	for _, old := range []string{j.CVPath, base.Path} {
+		if err := os.WriteFile(old, []byte("# DifferentOldFile\n\nThis file is not part of the restored data directory."), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if md, _, err := s.CV(ctx, id); err == nil || strings.Contains(md, "DifferentOldFile") {
+		t.Errorf("CV() = %q, %v; want a clear error, never the old file", md, err)
+	}
+	if brief, err := s.CVBrief(ctx, id); err == nil || strings.Contains(brief.Previous, "DifferentOldFile") {
+		t.Errorf("CVBrief() previous=%q, %v; want a clear error, never the old file", brief.Previous, err)
+	}
+	if doc, _, err := s.CVVersionDocument(ctx, id, 1); err == nil || strings.Contains(doc.Basics.Name, "DifferentOldFile") {
+		t.Errorf("CVVersionDocument() = %+v, %v; want a clear error", doc.Basics, err)
+	}
+	if pdf, _, err := s.JobCVPDF(ctx, id, 1); err == nil || strings.Contains(string(pdf), "DifferentOldFile") {
+		t.Errorf("JobCVPDF() = %q, %v; want a clear error", pdf, err)
+	}
+	t.Cleanup(SwapPDFRenderer(func(_ context.Context, html string) ([]byte, error) { return []byte(html), nil }))
+	job, err := s.GetJob(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := s.applyCV(ctx, job); err == nil {
+		b, _ := os.ReadFile(out)
+		t.Errorf("applyCV() = %s (%q), want a clear error, never the old file", out, b)
+	}
+	if cv, ok, err := s.BaseCV(ctx); ok || err != nil {
+		t.Errorf("BaseCV() = %+v ok=%v %v; want absent, never the old file", cv, ok, err)
+	}
+	if _, _, _, err := s.ImportUploadedCV(ctx); err == nil {
+		t.Error("ImportUploadedCV() succeeded from the old file")
+	}
+	if path, err := s.baseCVFile(ctx); path != "" || err != nil {
+		t.Errorf("baseCVFile() = %q, %v; want none", path, err)
+	}
+}
+
+// A pending-upload journal recorded before a data-directory move must
+// finish or undo inside the new directory only: renaming/removing never
+// touches files in the old location, whatever sits there now.
+func TestPendingUploadJournalReanchorsAfterMove(t *testing.T) {
+	for _, profileWritten := range []bool{false, true} {
+		s, id := docSvc(t)
+		_ = id
+		ctx := context.Background()
+		first, err := s.UploadCV(ctx, "first.md", []byte(cvMD), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		up, err := s.stageUpload(ctx, "second.md",
+			[]byte(strings.ReplaceAll(cvMD, "Vịt Vàng", "Hoa Sen")), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		oldStaged, oldPrev := up.Staged, first.Path
+		// Move: the new directory holds the journal's files (staged, prev,
+		// profile) under the same names; sentinels sit at the old paths.
+		restored := t.TempDir()
+		if err := os.Mkdir(filepath.Join(restored, "cv"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		profile := "Backend engineer, 5 years Go and Postgres."
+		if profileWritten {
+			profile = up.Profile
+		}
+		if err := os.WriteFile(filepath.Join(restored, "profile.md"), []byte(profile), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range []string{up.Staged, first.Path} {
+			raw, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(restored, "cv", filepath.Base(f)), raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s.SetDataDir(restored)
+		for _, old := range []string{oldStaged, oldPrev} {
+			if err := os.WriteFile(old, []byte("sentinel"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s.RecoverUpload(ctx)
+		for _, old := range []string{oldStaged, oldPrev} {
+			if raw, err := os.ReadFile(old); err != nil || string(raw) != "sentinel" {
+				t.Errorf("profileWritten=%v: old path %s = %q, %v; recovery must not touch the old location",
+					profileWritten, old, raw, err)
+			}
+		}
+		cv, ok, err := s.BaseCV(ctx)
+		if err != nil || !ok {
+			t.Fatalf("profileWritten=%v: BaseCV ok=%v %v", profileWritten, ok, err)
+		}
+		want := "first.md"
+		if profileWritten {
+			want = "second.md"
+		}
+		if cv.Name != want || filepath.Dir(cv.Path) != filepath.Join(restored, "cv") {
+			t.Errorf("profileWritten=%v: BaseCV = %+v, want %s inside the restored dir", profileWritten, cv, want)
+		}
+		if v, _, _ := s.st.Setting(ctx, pendingUploadKey); v != "" {
+			t.Errorf("profileWritten=%v: journal left: %q", profileWritten, v)
+		}
+	}
+}

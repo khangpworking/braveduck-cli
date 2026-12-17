@@ -110,7 +110,14 @@ separate request-size cap.
   the brief's current version resolve files inside the user's current
   data directory the same way the CV read does, never through a
   stored absolute path, so moving the data directory keeps the brief
-  complete even if the old directory still exists.
+  complete even if the old directory still exists. With a data
+  directory configured there is no fallback to the stored path: a
+  companion file missing after an incomplete restore is a clear error
+  (the base CV reports as absent), never whatever now sits at the old
+  location. A pending-upload journal's staged/previous paths re-anchor
+  the same way, so recovery after a move — or per-tenant in hosted
+  mode (R-HST01) — never renames or removes files outside the
+  configured directory.
 - **Thin adapters, private responses.** Endpoints sit beside the
   existing `/api/cv` contracts with private cache headers, wire types
   are regenerated with tygo, and the board editor is a lazy chunk
@@ -146,9 +153,12 @@ separate request-size cap.
 Migration 17 is appended in `internal/store` and runs on open; a
 shipped migration is never edited. Existing Markdown versions stay
 readable through the legacy path, and structured versions join the
-same numbering and cap. Rollback is running the previous binary: it
-ignores the new tables, Markdown versions and the base file keep
-working, and structured drafts and snapshots wait unused until a
-binary with the builder runs again. The change lands only after
+same numbering and cap. Rollback restores the matching pre-upgrade
+pair together: stop writes, preserve a copy of the new (upgraded) data
+directory so newer work is not lost, then restore the pre-upgrade
+binary and the whole pre-upgrade data directory together and run that
+pair. Never start the old binary on the upgraded database, and never
+mix a binary with a data directory from the other side of the upgrade.
+The change lands only after
 owner approval; R-DOC07 to R-DOC10 move into
 `openspec/specs/profile-and-documents/spec.md` on archive.

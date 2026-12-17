@@ -127,6 +127,22 @@ export interface CVVersionInfo {
   created_at?: string;
   renderer?: string;
 }
+/**
+ * CVCommitResult is a commit's outcome: the version this request created
+ * (or, on a retry after a lost response, originally created), that
+ * version's exact snapshot document, the job's current version now —
+ * which may be newer, if someone else committed since — and whether this
+ * call was a replay of an earlier commit. Callers must judge "what is
+ * committed" from Document/CurrentVersion, never from editor content,
+ * which may have moved on since the click.
+ */
+export interface CVCommitResult {
+  job: jobs.Job;
+  version: number /* int */;
+  current_version: number /* int */;
+  document: cvdoc.Document;
+  replayed: boolean;
+}
 
 //////////
 // source: decision.go

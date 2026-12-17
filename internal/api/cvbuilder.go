@@ -72,12 +72,13 @@ func (s *server) commitCVDraft(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	j, version, err := s.svc.CommitCVDraft(r.Context(), id, in.ExpectedCurrent, in.DraftRevision, in.RequestID)
+	res, err := s.svc.CommitCVDraftResult(r.Context(), id, in.ExpectedCurrent, in.DraftRevision, in.RequestID)
 	if err != nil {
 		reply(w, 0, nil, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, CVCommitReply{Job: j, Version: version})
+	writeJSON(w, http.StatusOK, CVCommitReply{Job: res.Job, Version: res.Version,
+		CurrentVersion: res.CurrentVersion, Document: res.Document, Replayed: res.Replayed})
 }
 
 func (s *server) listCVVersions(w http.ResponseWriter, r *http.Request) {

@@ -203,18 +203,29 @@ export interface CVDocSaveRequest {
   revision: number /* int64 */;
 }
 /**
- * CVCommitRequest freezes a job draft as the next version.
+ * CVCommitRequest freezes a job draft as the next version. DraftRevision
+ * is the revision of the draft the user reviewed; if another tab autosaved
+ * since, the commit conflicts (409) instead of freezing that tab's content.
  */
 export interface CVCommitRequest {
   expected_current: number /* int */;
+  draft_revision: number /* int64 */;
   request_id: string;
 }
 /**
- * CVCommitReply is the job after a commit and the version created.
+ * CVCommitReply is a commit's outcome: the version this request created
+ * (or originally created, on a retry after a lost response), that
+ * version's exact snapshot, the job's current version now (possibly
+ * newer, if someone else committed since), and whether this was a replay.
+ * The board judges the difference warning from this snapshot, never from
+ * the editor's current content.
  */
 export interface CVCommitReply {
   job: jobs.Job;
   version: number /* int */;
+  current_version: number /* int */;
+  document: cvdoc.Document;
+  replayed: boolean;
 }
 /**
  * CVVersionReply is one committed version's document and metadata.
@@ -231,7 +242,9 @@ export interface CVExportRequest {
   format: 'json' | 'markdown';
 }
 /**
- * CVImportRequest parses existing CV text for review.
+ * CVImportRequest parses existing CV text for review. For
+ * POST /api/cv/import-json, Text is the raw content of an exported CV JSON
+ * file; it is schema-validated and returned for review, never saved.
  */
 export interface CVImportRequest {
   text: string;

@@ -24,5 +24,11 @@
 - [x] Bundled subset Noto fonts (Apache-2.0, see
   `internal/core/cvdoc/fonts/`), import from the uploaded base CV, and
   the ATS view showing text extracted from the exported PDF.
+- [x] Second review (e10e9b4) fixes: Save version binds to click-time
+  content (edit/undo/restore during the flush cancels the commit, draft
+  kept), commit replies carry the exact snapshot/current version/
+  replayed flag for the difference warning, and data-directory reads
+  never fall back to stored old paths (incomplete restore, brief, base
+  CV, legacy versions, apply, pending-upload journal).
 - [ ] Owner: approve this change before it lands; move R-DOC07 to
   R-DOC10 into `openspec/specs/profile-and-documents/spec.md` on archive.
