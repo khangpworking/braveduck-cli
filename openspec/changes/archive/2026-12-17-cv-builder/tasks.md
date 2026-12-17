@@ -30,5 +30,9 @@
   replayed flag for the difference warning, and data-directory reads
   never fall back to stored old paths (incomplete restore, brief, base
   CV, legacy versions, apply, pending-upload journal).
-- [ ] Owner: approve this change before it lands; move R-DOC07 to
-  R-DOC10 into `openspec/specs/profile-and-documents/spec.md` on archive.
+- [x] Final review (cfc59a3) fix in acf1cf2. If a committed legacy CV is
+  missing, choosing Current version reports the error and lets the user
+  choose a different source. Service and browser regression tests pass.
+- [x] Owner approved the change on 17 December 2026. Archive R-DOC07
+  through R-DOC10 and the additional R-DOC04 scenarios in
+  `openspec/specs/profile-and-documents/spec.md`.
