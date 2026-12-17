@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,6 +47,9 @@ func decodeDoc(raw string) (cvdoc.Document, error) {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&d); err != nil {
 		return d, fmt.Errorf("%w: the CV document is not valid: %v", ErrInvalid, err)
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return d, fmt.Errorf("%w: the CV document is not valid: trailing data after the document", ErrInvalid)
 	}
 	d.Normalize()
 	if err := d.Validate(); err != nil {
@@ -157,14 +161,13 @@ func (s *Service) SaveJobCVDraft(ctx context.Context, id int64, d cvdoc.Document
 }
 
 // resolveDataPath re-anchors a stored absolute path (CV files record
-// theirs) to this data directory when the original location is gone —
-// a backup restored elsewhere, or the data dir moved. The stored path
-// wins while it exists; otherwise <data dir>/<subdir>/<basename>.
+// theirs) to this data directory: <data dir>/<subdir>/<basename> wins
+// whenever it exists, even if the stored (old) location still exists too —
+// after a move or restore the current data directory is the truth, and the
+// old copy may be stale. The stored path is only the fallback for a file
+// that is not in this data directory at all.
 func (s *Service) resolveDataPath(path, subdir string) string {
 	if path == "" || s.profilePath == "" {
-		return path
-	}
-	if _, err := os.Stat(path); err == nil {
 		return path
 	}
 	alt := filepath.Join(filepath.Dir(s.profilePath), subdir, filepath.Base(path))
@@ -247,27 +250,57 @@ func (s *Service) CVVersionDocument(ctx context.Context, id int64, version int) 
 	return d, CVVersionInfo{Version: version, Structured: structured, Current: version == j.CVVersion}, nil
 }
 
+// hasVisibleCVContent reports whether the document renders anything a
+// reader would see: any basics field (the header always renders), or a
+// visible item with actual text inside a visible section. Section titles
+// alone don't count — the renderers skip sections with no visible items —
+// and neither does content that is all hidden or all whitespace. A blank
+// draft may be autosaved; it just may not become the version sent with an
+// application.
+func hasVisibleCVContent(d cvdoc.Document) bool {
+	b := d.Basics
+	for _, v := range []string{b.Name, b.Headline, b.Email, b.Phone, b.Location, b.Website, b.Summary} {
+		if strings.TrimSpace(v) != "" {
+			return true
+		}
+	}
+	for _, sec := range d.Sections {
+		if !sec.Visible {
+			continue
+		}
+		for _, it := range sec.Items {
+			if !it.Visible {
+				continue
+			}
+			for _, v := range []string{it.Title, it.Subtitle, it.Location, it.Start, it.End, it.URL, it.Summary} {
+				if strings.TrimSpace(v) != "" {
+					return true
+				}
+			}
+			for _, bl := range it.Bullets {
+				if strings.TrimSpace(bl) != "" {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // CommitCVDraft freezes the job's saved draft as the next version.
-// expectedCurrent is the committed version the user reviewed; requestID
-// makes a retry after a lost response return the original result.
-func (s *Service) CommitCVDraft(ctx context.Context, id int64, expectedCurrent int, requestID string) (jobs.Job, int, error) {
+// expectedCurrent is the committed version the user reviewed and
+// draftRevision is the revision of the draft they reviewed; both are
+// checked in the same transaction that allocates the version, so a tab
+// that autosaved (or committed) in between gets ErrConflict instead of
+// silently freezing its own content under this commit. requestID makes a
+// retry after a lost response return the original result — that lookup
+// happens before the draft checks, so it holds even if the draft was
+// edited after the commit. A draft with no visible content is refused
+// (ErrInvalid) without consuming a version.
+func (s *Service) CommitCVDraft(ctx context.Context, id int64, expectedCurrent int, draftRevision int64, requestID string) (jobs.Job, int, error) {
 	j, err := s.GetJob(ctx, id)
 	if err != nil {
 		return jobs.Job{}, 0, err
-	}
-	row, err := s.st.JobCVDraft(ctx, id)
-	if err != nil {
-		return jobs.Job{}, 0, err
-	}
-	if !row.Exists {
-		return jobs.Job{}, 0, fmt.Errorf("%w: save the draft before saving a version", ErrInvalid)
-	}
-	d, err := decodeDoc(row.Doc)
-	if err != nil {
-		return jobs.Job{}, 0, err
-	}
-	if strings.TrimSpace(d.Basics.Name) == "" && len(d.Sections) == 0 {
-		return jobs.Job{}, 0, fmt.Errorf("%w: the CV is empty", ErrInvalid)
 	}
 	if s.profilePath == "" {
 		return jobs.Job{}, 0, errors.New("no data dir configured")
@@ -276,19 +309,31 @@ func (s *Service) CommitCVDraft(ctx context.Context, id int64, expectedCurrent i
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return jobs.Job{}, 0, err
 	}
-	raw, err := encodeDoc(d)
-	if err != nil {
-		return jobs.Job{}, 0, err
-	}
-	md := d.Markdown()
 	job, version, created, err := s.st.SaveCVSnapshot(ctx, id, maxCVVersions, s.now(),
-		expectedCurrent, requestID, raw, cvdoc.RendererRevision,
-		func(version int) (string, error) {
+		expectedCurrent, draftRevision, requestID, cvdoc.RendererRevision,
+		func(draftDoc string, version int) (string, string, error) {
+			d, err := decodeDoc(draftDoc)
+			if err != nil {
+				return "", "", err
+			}
+			if !hasVisibleCVContent(d) {
+				return "", "", fmt.Errorf("%w: the CV is empty — add some visible content before saving a version", ErrInvalid)
+			}
+			raw, err := encodeDoc(d)
+			if err != nil {
+				return "", "", err
+			}
 			path := filepath.Join(dir, fmt.Sprintf("job-%d-v%d.md", id, version))
-			return path, writeFileAtomic(path, []byte(md))
+			if err := writeFileAtomic(path, []byte(d.Markdown())); err != nil {
+				return "", "", err
+			}
+			return raw, path, nil
 		})
 	if errors.Is(err, store.ErrCVLimit) {
 		return jobs.Job{}, 0, fmt.Errorf("%w: this job already has %d CV versions", ErrInvalid, maxCVVersions)
+	}
+	if errors.Is(err, store.ErrCVDraftMissing) {
+		return jobs.Job{}, 0, fmt.Errorf("%w: save the draft before saving a version", ErrInvalid)
 	}
 	if err != nil {
 		return jobs.Job{}, 0, notFound(err)
@@ -333,6 +378,18 @@ func (s *Service) ImportCVText(text string) (cvdoc.Document, error) {
 		return cvdoc.Document{}, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
 	return d, nil
+}
+
+// ImportCVJSON parses an exported CV JSON file (the raw file content) into
+// a reviewable document, validating it against the schema — an unsupported
+// schema version, unknown fields or trailing data are ErrInvalid. It never
+// writes anything: the editor applies the document only after the user
+// confirms, so a bad file leaves the current draft untouched.
+func (s *Service) ImportCVJSON(text string) (cvdoc.Document, error) {
+	if len(text) > 1<<20 {
+		return cvdoc.Document{}, fmt.Errorf("%w: the file is too large to import", ErrInvalid)
+	}
+	return decodeDoc(text)
 }
 
 // CVKeywordCheck compares a draft against the job description locally.

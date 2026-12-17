@@ -51,17 +51,17 @@ func TestMasterDraftCommitFlow(t *testing.T) {
 		t.Fatalf("stale draft save = %v, want conflict", err)
 	}
 
-	j, version, err := s.CommitCVDraft(ctx, id, 0, "req-1")
+	j, version, err := s.CommitCVDraft(ctx, id, 0, 1, "req-1")
 	if err != nil || version != 1 || j.CVVersion != 1 {
 		t.Fatalf("commit = %+v v%d, %v", j, version, err)
 	}
 	// Retry after a lost response: same request, no new slot.
-	j, version, err = s.CommitCVDraft(ctx, id, 0, "req-1")
+	j, version, err = s.CommitCVDraft(ctx, id, 0, 1, "req-1")
 	if err != nil || version != 1 || j.CVVersion != 1 {
 		t.Fatalf("retry commit = %+v v%d, %v", j, version, err)
 	}
 	// A different commit based on the old current version conflicts.
-	if _, _, err := s.CommitCVDraft(ctx, id, 0, "req-2"); !errors.Is(err, ErrConflict) {
+	if _, _, err := s.CommitCVDraft(ctx, id, 0, 1, "req-2"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("stale commit = %v, want conflict", err)
 	}
 	// Markdown companion is the current CV file.
@@ -110,7 +110,7 @@ func TestLegacyMarkdownVersionStillReadable(t *testing.T) {
 	if _, err := s.SaveJobCVDraft(ctx, id, draft.Document, 0); err != nil {
 		t.Fatal(err)
 	}
-	_, version, err := s.CommitCVDraft(ctx, id, 1, "req-legacy")
+	_, version, err := s.CommitCVDraft(ctx, id, 1, 1, "req-legacy")
 	if err != nil || version != 2 {
 		t.Fatalf("commit after legacy = v%d, %v", version, err)
 	}
@@ -138,7 +138,7 @@ func TestCommitCapThirty(t *testing.T) {
 	if _, err := s.SaveJobCVDraft(ctx, id, draft.Document, 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.CommitCVDraft(ctx, id, 30, "req-31"); !errors.Is(err, ErrInvalid) {
+	if _, _, err := s.CommitCVDraft(ctx, id, 30, 1, "req-31"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("31st version = %v, want refusal", err)
 	}
 	// Draft preserved at the cap.
@@ -164,7 +164,7 @@ func TestJobCVPDFUsesSnapshotNotDraft(t *testing.T) {
 	if _, err := s.SaveJobCVDraft(ctx, id, draft.Document, 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.CommitCVDraft(ctx, id, 0, "req-pdf"); err != nil {
+	if _, _, err := s.CommitCVDraft(ctx, id, 0, 1, "req-pdf"); err != nil {
 		t.Fatal(err)
 	}
 	// Edit the draft after committing; the PDF must still be the snapshot.

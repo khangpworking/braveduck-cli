@@ -65,7 +65,10 @@ func (s *Service) CVBrief(ctx context.Context, id int64) (DocBrief, error) {
 	}
 	b.Instructions = cvInstructions
 	if j.CVPath != "" {
-		if prev, err := os.ReadFile(j.CVPath); err == nil {
+		// Same re-anchored path CV() reads: after the data dir moves, the
+		// brief must carry the current CV from the new location, not a
+		// stale copy left at the stored path (or nothing).
+		if prev, err := os.ReadFile(s.resolveDataPath(j.CVPath, "cvs")); err == nil {
 			b.Previous = string(prev)
 		}
 	}

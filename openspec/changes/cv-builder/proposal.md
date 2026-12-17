@@ -17,7 +17,9 @@ intact.
   handling, immutable saved versions sharing the existing 30-version cap
   and numbering with Markdown submissions, three A4 templates rendered
   through one PDF path, JSON/Markdown export and import-for-review.
-- R-DOC04 is unchanged in behaviour, but see the decision below.
+- R-DOC04 keeps its approved limit of 100,000 Unicode characters;
+  see the owner decision below. A separate 1 MiB HTTP payload limit
+  applies to requests.
 - R-APL02 holds as written; the committed version (never an unsaved
   draft) is what assisted apply hands over, and the uploaded base file is
   the fallback only when no tailored version exists.
@@ -29,15 +31,13 @@ intact.
 
 ## Owner decision (17 December 2026): R-DOC04 unit
 
-R-DOC04 says a tailored CV is "at most 100,000 characters".
-`SubmitCV` in `internal/service/documents.go` checks Go byte length
-(`len(markdown) > 100_000`), so Vietnamese text hits the cap at fewer
-characters. This change keeps that behaviour exactly as it is and flags
-the discrepancy: either the rule means characters (then the check should
-count runes and a Vietnamese boundary test pins it) or it means bytes
-(then the rule text should say so). Structured documents validate by
-runes (100,000) meanwhile, which makes the asymmetry visible. The HTTP
-payload limit (1 MiB JSON) stays separate either way.
+The owner decided that R-DOC04 stays at 100,000 Unicode characters.
+`SubmitCV` counts runes (`utf8.RuneCountInString`), the board counts
+code points, and structured documents validate against the same
+100,000-character limit, so Vietnamese text is measured by characters,
+not by its encoded size. Vietnamese boundary tests (99,999 / 100,000 /
+100,001 characters) pin the behaviour. The 1 MiB HTTP payload limit is
+a separate request-size cap and does not change the character limit.
 
 ## Deviation from the plan's Reactive Resume suggestion
 
@@ -52,7 +52,9 @@ section shapes were informed by the plan only.
 
 ### Modified Capabilities
 
-- `profile-and-documents`: R-DOC07 to R-DOC10 added; R-DOC04 flagged.
+- `profile-and-documents`: R-DOC07 to R-DOC10 added; R-DOC04
+  unchanged at 100,000 Unicode characters, with the separate 1 MiB
+  HTTP payload limit.
 
 ## Impact
 
@@ -67,10 +69,6 @@ section shapes were informed by the plan only.
 - Owner approval is required before this lands; the implementation sits
   on the `cv-builder` branch for review.
 
-Resolution: the owner kept the spec at 100,000 characters. `SubmitCV`
-counts `utf8.RuneCountInString`, the board counts code points, the
-separate 1 MiB HTTP payload cap is unchanged, and Vietnamese boundary
-tests (99,999 / 100,000 / 100,001) pin the behaviour. The native
-implementation (no Reactive Resume dependency) was accepted. Formal
-approval of this change is still pending after the mandatory
-verification round.
+The native implementation (no Reactive Resume dependency) was
+accepted. Formal approval of this change is still pending after the
+mandatory verification round.

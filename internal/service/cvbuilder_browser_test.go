@@ -70,7 +70,7 @@ func TestTemplatesMultiPagePDFAndApply(t *testing.T) {
 	if _, err := s.SaveJobCVDraft(ctx, id, doc, 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.CommitCVDraft(ctx, id, 0, "req-pdf"); err != nil {
+	if _, _, err := s.CommitCVDraft(ctx, id, 0, 1, "req-pdf"); err != nil {
 		t.Fatal(err)
 	}
 	webPDF, j, err := s.JobCVPDF(ctx, id, 0)
@@ -100,5 +100,47 @@ func TestTemplatesMultiPagePDFAndApply(t *testing.T) {
 	ats, err := s.DocumentPDFText(ctx, doc)
 	if err != nil || !strings.Contains(ats, "Nguyễn Văn A") {
 		t.Fatalf("DocumentPDFText = %q, %v", ats[:min(80, len(ats))], err)
+	}
+}
+
+// Real-PDF version of the apply regression: the job was read at v1, v2 was
+// committed afterwards, and the assisted-apply PDF (real Chromium render)
+// named v1 must contain v1's text, extracted back out of the PDF.
+func TestApplyCVRealPDFRendersReadVersion(t *testing.T) {
+	s, id := docSvc(t)
+	ctx := context.Background()
+	if _, err := s.SaveJobCVDraft(ctx, id, builderDoc("First Candidate"), 0); err != nil {
+		t.Fatal(err)
+	}
+	j, _, err := s.CommitCVDraft(ctx, id, 0, 1, "real-pdf-first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveJobCVDraft(ctx, id, builderDoc("Second Candidate"), 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.CommitCVDraft(ctx, id, 1, 2, "real-pdf-second"); err != nil {
+		t.Fatal(err)
+	}
+	path, err := s.applyCV(ctx, j)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := fmt.Sprintf("job-%d-v1.pdf", id); !strings.HasSuffix(path, want) {
+		t.Fatalf("apply CV path = %q, want .../%s", path, want)
+	}
+	pdfBytes, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(pdfBytes, []byte("%PDF")) {
+		t.Fatalf("apply CV is not a real PDF (%d bytes)", len(pdfBytes))
+	}
+	text, err := cvfile.Text(ctx, cvfile.PDF, pdfBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text, "First Candidate") || strings.Contains(text, "Second Candidate") {
+		t.Errorf("v1 selected, but real apply PDF text is not v1: %.200q", text)
 	}
 }

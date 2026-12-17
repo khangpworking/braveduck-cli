@@ -114,7 +114,7 @@ func TestHostedCVIsolationSameJobID(t *testing.T) {
 		if _, err := s.SaveJobCVDraft(ctx, j.ID, draft.Document, 0); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := s.CommitCVDraft(ctx, j.ID, 0, "req-"+name); err != nil {
+		if _, _, err := s.CommitCVDraft(ctx, j.ID, 0, 1, "req-"+name); err != nil {
 			t.Fatal(err)
 		}
 		return s, j.ID

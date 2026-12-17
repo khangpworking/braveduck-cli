@@ -71,13 +71,20 @@ export type SaveState = 'saved' | 'saving' | 'unsaved' | 'conflict' | 'error'
 /**
  * Debounced autosave: one save in flight, newest edit wins, a 409 stops
  * autosaving until the user reloads (never silently overwrites).
+ *
+ * The newest edit is always the one kept: if a save fails after a newer
+ * edit arrived, the failed (stale) document is never put back over it, so
+ * retry() writes the newest content. flush() joins a save already in
+ * flight instead of reporting early, and the state only becomes 'saved'
+ * once the server has acknowledged the newest edit.
  */
 export class Autosaver {
   state: SaveState = 'saved'
   revision: number
   private timer: ReturnType<typeof setTimeout> | null = null
   private pending: CVDocument | null = null
-  private inFlight = false
+  private flight: Promise<boolean> | null = null
+  private disposed = false
   private save: (doc: CVDocument, revision: number) => Promise<CVDocState>
   private onState: (s: SaveState) => void
   private delayMs: number
@@ -97,41 +104,72 @@ export class Autosaver {
     this.onState(s)
   }
   edit(doc: CVDocument) {
-    if (this.state === 'conflict') return
+    if (this.disposed) return
+    // Keep the newest content even in conflict (for a local download);
+    // only the state stays 'conflict' so nothing is written over the
+    // other copy.
     this.pending = doc
+    if (this.state === 'conflict') return
     this.set('unsaved')
     if (this.timer) clearTimeout(this.timer)
     this.timer = setTimeout(() => void this.flush(), this.delayMs)
   }
+  /**
+   * Write the newest edit now and wait for the server to acknowledge it.
+   * Joins a save already in flight (and any newer edit queued behind it);
+   * resolves true only when the newest content is saved. A failed attempt
+   * is not retried silently: joining callers get false, and retry() (or a
+   * fresh flush once nothing is in flight) tries again with the newest
+   * content.
+   */
   async flush(): Promise<boolean> {
-    if (this.state === 'conflict') return false
-    if (this.inFlight || !this.pending) return this.state === 'saved'
-    const doc = this.pending
-    this.pending = null
-    this.inFlight = true
-    this.set('saving')
-    try {
-      const out = await this.save(doc, this.revision)
-      this.revision = out.revision
-      this.inFlight = false
-      if (this.pending) {
-        this.set('unsaved')
-        return this.flush()
-      }
-      this.set('saved')
-      return true
-    } catch (e) {
-      this.inFlight = false
-      this.pending = doc
-      this.set(e instanceof ApiError && e.status === 409 ? 'conflict' : 'error')
-      return false
+    if (this.timer) {
+      clearTimeout(this.timer)
+      this.timer = null
     }
+    if (this.disposed || this.state === 'conflict') return false
+    if (this.flight) {
+      const ok = await this.flight
+      if (!ok) return false
+      // An edit may have landed after the in-flight run drained.
+      return this.pending ? this.flush() : this.state === 'saved'
+    }
+    if (!this.pending) return this.state === 'saved'
+    const run = this.run()
+    this.flight = run
+    try {
+      return await run
+    } finally {
+      if (this.flight === run) this.flight = null
+    }
+  }
+  private async run(): Promise<boolean> {
+    while (this.pending && !this.disposed) {
+      const doc = this.pending
+      this.pending = null
+      this.set('saving')
+      try {
+        const out = await this.save(doc, this.revision)
+        this.revision = out.revision
+      } catch (e) {
+        // Only restore the failed document when nothing newer is queued;
+        // a newer edit must never be overwritten by the stale one.
+        if (!this.pending) this.pending = doc
+        this.set(e instanceof ApiError && e.status === 409 ? 'conflict' : 'error')
+        return false
+      }
+    }
+    if (this.disposed) return false
+    this.set('saved')
+    return true
   }
   retry() {
     if (this.state === 'error') void this.flush()
   }
   dispose() {
+    this.disposed = true
     if (this.timer) clearTimeout(this.timer)
+    this.timer = null
   }
 }
 
@@ -144,12 +182,16 @@ export const getJobDraft = (id: number, source: string) =>
   api<CVDocState>('GET', `/jobs/${id}/cv/draft?source=${encodeURIComponent(source)}`)
 export const saveJobDraft = (id: number, document: CVDocument, revision: number) =>
   api<CVDocState>('PUT', `/jobs/${id}/cv/draft`, { document, revision })
-export const commitDraft = (id: number, expectedCurrent: number, requestId: string) =>
-  api<wire.CVCommitReply>('POST', `/jobs/${id}/cv/commit`, { expected_current: expectedCurrent, request_id: requestId })
+export const commitDraft = (id: number, expectedCurrent: number, requestId: string, draftRevision: number) =>
+  api<wire.CVCommitReply>('POST', `/jobs/${id}/cv/commit`, {
+    expected_current: expectedCurrent, request_id: requestId, draft_revision: draftRevision,
+  })
 export const listVersions = (id: number) => api<service.CVVersionInfo[]>('GET', `/jobs/${id}/cv/versions`)
 export const getVersion = (id: number, version: number) =>
   api<wire.CVVersionReply>('GET', `/jobs/${id}/cv/versions/${version}`)
 export const importText = (text: string) => api<wire.CVImportReply>('POST', '/cv/import', { text })
+/** Re-import a JSON file this editor exported; the server checks the schema. */
+export const importJSON = (text: string) => api<wire.CVImportReply>('POST', '/cv/import-json', { text })
 export const importUploaded = () => api<wire.CVImportReply>('POST', '/cv/import-uploaded')
 export const pdfText = (document: CVDocument) =>
   api<wire.CVPDFTextReply>('POST', '/cv/pdf-text', { document, revision: 0 })
@@ -178,6 +220,30 @@ export function saveBlob(blob: Blob, filename: string) {
   a.click()
   a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+
+/**
+ * The document as a local JSON file, serialised in the browser in the same
+ * shape the server export produces, so it works offline (no server round
+ * trip) and can be re-imported through importJSON.
+ */
+export function localJSONBlob(document: CVDocument): Blob {
+  return new Blob([JSON.stringify(document, null, 2) + '\n'], { type: 'application/json' })
+}
+
+/** Deep equality for documents (key order and section/item ids aside). */
+export function sameDocument(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length &&
+      a.every((v, i) => sameDocument(v, b[i]))
+  }
+  const ka = Object.keys(a).filter(k => k !== 'id')
+  const kb = Object.keys(b).filter(k => k !== 'id')
+  return ka.length === kb.length &&
+    ka.every(k => Object.prototype.hasOwnProperty.call(b, k) &&
+      sameDocument((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
 }
 
 /** The exact PDF for the document as edited (server-rendered). */

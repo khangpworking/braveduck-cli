@@ -1,7 +1,7 @@
 // The structured CV editor: master CV and per-job tailored copies.
 // Drafts autosave with revision checking; only "Save version" freezes a
 // job version. The exact PDF preview is rendered by the server.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowDown, ArrowUp, Download, Eye, EyeOff, FileText, History as HistoryIcon,
@@ -9,11 +9,11 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { jobChanged, type Job } from '@/lib/api'
+import { ApiError, jobChanged, type Job } from '@/lib/api'
 import {
   Autosaver, History, blankItem, blankSection, commitDraft, estimatePages, exportDoc,
-  getJobDraft, getMasterCV, getVersion, importText, importUploaded, keywordCheck, listVersions, move, pdfText,
-  newId, previewHTML, previewPDF, saveBlob, saveJobDraft, saveMasterCV,
+  getJobDraft, getMasterCV, getVersion, importJSON, importText, importUploaded, keywordCheck, listVersions,
+  localJSONBlob, move, pdfText, newId, previewHTML, previewPDF, sameDocument, saveBlob, saveJobDraft, saveMasterCV,
   type CVDocState, type CVDocument, type SaveState,
 } from '@/lib/cvBuilder'
 import { download } from '@/lib/settings'
@@ -21,7 +21,10 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
-import { confirm } from '@/components/settings/Confirm'
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Body, Footer, Loading, Problem, Win, useErr } from '@/components/settings/parts'
 
 export interface CVEditorProps {
@@ -36,14 +39,30 @@ const SECTION_TYPES = ['experience', 'education', 'skills', 'projects', 'certifi
 export function CVEditor(p: CVEditorProps) {
   const { t } = useTranslation()
   const title = p.job ? t('Tailor CV') : t('Master CV')
+  // The editor body registers its guarded close here, so every way out of
+  // the window goes through the same unsaved-changes check: the dialog
+  // reports the x button, Escape and outside clicks all as
+  // onOpenChange(false), and the footer Close button calls it directly.
+  const closeGuard = useRef<(() => void) | null>(null)
+  const registerClose = useCallback((fn: (() => void) | null) => { closeGuard.current = fn }, [])
+  const onOpenChange = (o: boolean) => {
+    if (!o && closeGuard.current) closeGuard.current()
+    else p.onOpenChange(o)
+  }
   return (
-    <Win open={p.open} onOpenChange={p.onOpenChange} title={title} full>
-      {p.open && <EditorBody job={p.job} close={() => p.onOpenChange(false)} />}
+    <Win open={p.open} onOpenChange={onOpenChange} title={title} full>
+      {p.open && (
+        <EditorBody job={p.job} close={() => p.onOpenChange(false)} registerClose={registerClose} />
+      )}
     </Win>
   )
 }
 
-function EditorBody({ job, close }: { job?: Job; close: () => void }) {
+function EditorBody({ job, close, registerClose }: {
+  job?: Job
+  close: () => void
+  registerClose: (fn: (() => void) | null) => void
+}) {
   const { t } = useTranslation()
   const err = useErr()
   const qc = useQueryClient()
@@ -57,13 +76,46 @@ function EditorBody({ job, close }: { job?: Job; close: () => void }) {
   const [atsText, setAtsText] = useState<string | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   const [importValue, setImportValue] = useState('')
+  const [closePrompt, setClosePrompt] = useState(false)
+  const [committed, setCommitted] = useState<{ version: number; document: CVDocument } | null>(null)
+  const [committedUnknown, setCommittedUnknown] = useState(false)
+  const [jsonImport, setJsonImport] = useState<{ document: CVDocument; fileName: string } | null>(null)
+  const [jsonError, setJsonError] = useState('')
+  const jsonFile = useRef<HTMLInputElement | null>(null)
   const history = useRef(new History())
   const saver = useRef<Autosaver | null>(null)
   const requestId = useRef(newId('commit'))
+  const closing = useRef(false)
+  const savingVersion = useRef(false)
+  // Bumped on every content change, so exact-preview / ATS / keyword
+  // results stay bound to the content they were requested for and late
+  // responses for older content are dropped.
+  const contentGen = useRef(0)
+  const pdfUrlRef = useRef('')
+  const committedToken = useRef(0)
   const [, force] = useState(0)
+
+  const clearResults = useCallback(() => {
+    contentGen.current += 1
+    if (pdfUrlRef.current) {
+      URL.revokeObjectURL(pdfUrlRef.current)
+      pdfUrlRef.current = ''
+    }
+    setPdfUrl('')
+    setAtsText(null)
+    setKeywords(null)
+  }, [])
+
+  // Revoke the exact-preview blob URL when the window goes away.
+  useEffect(() => () => {
+    if (pdfUrlRef.current) URL.revokeObjectURL(pdfUrlRef.current)
+  }, [])
 
   const load = async (src: string) => {
     const out = job ? await getJobDraft(job.id, src) : await getMasterCV()
+    clearResults()
+    setJsonImport(null)
+    setJsonError('')
     setState(out)
     setDoc(out.document)
     history.current = new History()
@@ -74,6 +126,23 @@ function EditorBody({ job, close }: { job?: Job; close: () => void }) {
       setSaveState,
     )
     setSaveState('saved')
+    // The committed version's content, so the apply-difference warning
+    // compares the draft with what applying would use, not with the
+    // autosave state.
+    const token = ++committedToken.current
+    setCommitted(null)
+    setCommittedUnknown(false)
+    if (job && out.current_version > 0) {
+      getVersion(job.id, out.current_version)
+        .then(v => {
+          if (committedToken.current === token) {
+            setCommitted({ version: out.current_version, document: v.document })
+          }
+        })
+        .catch(() => {
+          if (committedToken.current === token) setCommittedUnknown(true)
+        })
+    }
   }
 
   useEffect(() => {
@@ -84,7 +153,7 @@ function EditorBody({ job, close }: { job?: Job; close: () => void }) {
 
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
-      if (saveState === 'unsaved' || saveState === 'saving' || saveState === 'error') e.preventDefault()
+      if (saveState !== 'saved') e.preventDefault()
     }
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
@@ -96,69 +165,141 @@ function EditorBody({ job, close }: { job?: Job; close: () => void }) {
     enabled: !!job && !!state,
   })
 
-  const edit = (next: CVDocument) => {
-    if (!doc) return
-    history.current.push(doc)
+  const applyDoc = (next: CVDocument) => {
+    clearResults()
     setDoc(next)
     saver.current?.edit(next)
     force(n => n + 1)
   }
+  const edit = (next: CVDocument) => {
+    if (!doc) return
+    history.current.push(doc)
+    applyDoc(next)
+  }
   const patch = (fn: (d: CVDocument) => CVDocument) => doc && edit(fn(structuredClone(doc)))
 
+  // The one way out, for the x button, Escape, outside clicks and the
+  // footer Close button alike: wait for the save to land, and only if it
+  // cannot (offline, or a conflict with another copy) offer keep-editing /
+  // local JSON download / discard. Never drops unsaved edits silently.
   const tryClose = async () => {
-    if (saveState === 'unsaved' || saveState === 'saving') {
-      const ok = await saver.current?.flush()
-      if (!ok) {
-        const yes = await confirm({
-          title: t('Your changes are not saved yet.'),
-          body: t('Close anyway? The last saved draft stays as it is.'),
-          ok: t('Close anyway'),
-          danger: true,
-        })
-        if (!yes) return
+    if (closing.current) return
+    const saverNow = saver.current
+    if (!doc || !saverNow || saverNow.state === 'saved') {
+      close()
+      return
+    }
+    closing.current = true
+    try {
+      const stateNow = () => saverNow.state
+      while (saver.current === saverNow &&
+        (stateNow() === 'unsaved' || stateNow() === 'saving' || stateNow() === 'error')) {
+        const ok = await saverNow.flush()
+        if (ok && stateNow() === 'saved') {
+          close()
+          return
+        }
+        if (stateNow() === 'error' || stateNow() === 'conflict') break
+        // Otherwise an edit landed during the flush; flush that too.
       }
+      // A reload may have replaced the saver mid-flush; then judge by the
+      // new one instead of spinning on the disposed one.
+      const current = saver.current
+      if (current && current !== saverNow && current.state === 'saved') close()
+      else if (current === saverNow && stateNow() === 'saved') close()
+      else setClosePrompt(true)
+    } finally {
+      closing.current = false
     }
-    if (saveState === 'conflict' || saveState === 'error') {
-      const yes = await confirm({
-        title: t('Your changes are not saved yet.'),
-        body: t('Close anyway? The last saved draft stays as it is.'),
-        ok: t('Close anyway'),
-        danger: true,
-      })
-      if (!yes) return
-    }
-    close()
   }
+  const tryCloseRef = useRef(tryClose)
+  useEffect(() => { tryCloseRef.current = tryClose })
+  useEffect(() => {
+    registerClose(() => void tryCloseRef.current())
+    return () => registerClose(null)
+  }, [registerClose])
 
   const showExactPDF = async () => {
     if (!doc) return
+    const gen = contentGen.current
     try {
       const blob = await previewPDF(doc)
-      if (pdfUrl) URL.revokeObjectURL(pdfUrl)
-      setPdfUrl(URL.createObjectURL(blob))
+      if (contentGen.current !== gen) return // edited since; stale result
+      if (pdfUrlRef.current) URL.revokeObjectURL(pdfUrlRef.current)
+      const url = URL.createObjectURL(blob)
+      pdfUrlRef.current = url
+      setPdfUrl(url)
       setPane('preview')
     } catch (e) {
-      toast.error(err(e))
+      if (contentGen.current === gen) toast.error(err(e))
     }
   }
 
   const saveVersion = async () => {
-    if (!job || !state || !doc) return
-    saver.current?.edit(doc)
-    if (!(await saver.current?.flush())) {
+    const saverNow = saver.current
+    if (!job || !state || !doc || !saverNow || savingVersion.current) return
+    savingVersion.current = true
+    try {
+      await saveVersionNow(job, state, doc, saverNow)
+    } finally {
+      savingVersion.current = false
+    }
+  }
+  const saveVersionNow = async (
+    job: Job, state: CVDocState, doc: CVDocument, saverNow: Autosaver,
+  ) => {
+    if (saverNow.state === 'conflict') {
+      toast.error(t('This CV was changed in another tab or by your AI. Reload to see the saved copy, or download yours first.'))
+      return
+    }
+    saverNow.edit(doc)
+    // Flush first, then commit exactly the draft revision the server last
+    // acknowledged, so a newer draft from another tab cannot be committed
+    // in place of the one reviewed here.
+    let ok = await saverNow.flush()
+    while (ok && saverNow.state !== 'saved') ok = await saverNow.flush()
+    if (!ok || saverNow.state !== 'saved') {
       toast.error(t('Save the draft first, then save a version.'))
       return
     }
+    const draftRevision = saverNow.revision
     try {
-      const out = await commitDraft(job.id, state.current_version, requestId.current)
+      const out = await commitDraft(job.id, state.current_version, requestId.current, draftRevision)
       requestId.current = newId('commit')
+      committedToken.current += 1
+      setCommitted({ version: out.version, document: structuredClone(doc) })
+      setCommittedUnknown(false)
       setState(s => (s ? { ...s, current_version: out.version, base_version: out.version } : s))
       jobChanged(qc, job.id)
       void qc.invalidateQueries({ queryKey: ['cv-versions', job.id] })
       toast.success(t('Version {n} saved.', { n: out.version }))
     } catch (e) {
-      toast.error(err(e))
+      if (e instanceof ApiError && e.status === 409) {
+        // The draft moved on elsewhere; keep this draft as it is.
+        requestId.current = newId('commit')
+        toast.error(t('This draft changed elsewhere before the version was saved. Your draft is kept — review it and save a version again.'))
+      } else {
+        toast.error(err(e))
+      }
       void versions.refetch()
+    }
+  }
+
+  // Re-import a JSON file this editor exported. The server checks the
+  // schema; a wrong file leaves the current document untouched, and a good
+  // one is only previewed until the user confirms the replacement.
+  const importJSONFile = async (file: File) => {
+    try {
+      const out = await importJSON(await file.text())
+      setJsonError('')
+      setJsonImport({ document: out.document, fileName: file.name })
+    } catch (e) {
+      setJsonImport(null)
+      setJsonError(
+        e instanceof ApiError && e.status === 400
+          ? t('That file is not a valid CV JSON file. Your current CV is unchanged.')
+          : err(e),
+      )
     }
   }
 
@@ -190,7 +331,7 @@ function EditorBody({ job, close }: { job?: Job; close: () => void }) {
           </p>
         </Body>
         <Footer>
-          <Button variant="outline" className="h-11" onClick={close}>{t('Close')}</Button>
+          <Button variant="outline" className="h-11" onClick={tryClose}>{t('Close')}</Button>
         </Footer>
       </>
     )
@@ -208,7 +349,17 @@ function EditorBody({ job, close }: { job?: Job; close: () => void }) {
     : saveState === 'conflict' ? t('Changed elsewhere')
     : t("Couldn't save")
   const pages = estimatePages(doc)
-  const draftDiffers = !!job && state.current_version > 0 && saveState !== 'saved'
+  // Based on the committed version's content versus the current draft, so
+  // it stays (or clears) correctly whatever the autosave state is.
+  const draftDiffers = !!job && state.current_version > 0 &&
+    (committedUnknown ||
+      (committed !== null &&
+        (committed.version !== state.current_version || !sameDocument(committed.document, doc))))
+  const jsonSections = jsonImport?.document.sections ?? []
+  const jsonItems = jsonSections.reduce((n, sec) => n + sec.items.length, 0)
+  const jsonHiddenSections = jsonSections.filter(sec => !sec.visible).length
+  const jsonHiddenItems = jsonSections.reduce(
+    (n, sec) => n + sec.items.filter(i => !i.visible).length, 0)
 
   return (
     <>
@@ -220,11 +371,11 @@ function EditorBody({ job, close }: { job?: Job; close: () => void }) {
           )}
           <span className="flex-1" />
           <Button variant="ghost" size="icon" aria-label={t('Undo')} disabled={!history.current.canUndo}
-            onClick={() => { const d = history.current.undo(doc); if (d) { setDoc(d); saver.current?.edit(d); force(n => n + 1) } }}>
+            onClick={() => { const d = history.current.undo(doc); if (d) applyDoc(d) }}>
             <Undo2 />
           </Button>
           <Button variant="ghost" size="icon" aria-label={t('Redo')} disabled={!history.current.canRedo}
-            onClick={() => { const d = history.current.redo(doc); if (d) { setDoc(d); saver.current?.edit(d); force(n => n + 1) } }}>
+            onClick={() => { const d = history.current.redo(doc); if (d) applyDoc(d) }}>
             <Redo2 />
           </Button>
           <Button variant={pane === 'edit' ? 'default' : 'outline'} className="h-10" onClick={() => setPane('edit')}>
@@ -243,7 +394,7 @@ function EditorBody({ job, close }: { job?: Job; close: () => void }) {
                 {t('Reload saved copy')}
               </Button>
               <Button variant="outline" className="h-10"
-                onClick={() => exportDoc(doc, 'json').then(b => saveBlob(b, 'cv-local-copy.json')).catch(e => toast.error(err(e)))}>
+                onClick={() => saveBlob(localJSONBlob(doc), 'cv-local-copy.json')}>
                 {t('Download my copy')}
               </Button>
             </span>
@@ -351,6 +502,16 @@ function EditorBody({ job, close }: { job?: Job; close: () => void }) {
                 }}>
                   <Upload />{t('Import from uploaded CV')}
                 </Button>
+                <Button variant="outline" className="h-10" onClick={() => jsonFile.current?.click()}>
+                  <Upload />{t('Import JSON file')}
+                </Button>
+                <input ref={jsonFile} type="file" accept=".json,application/json" className="hidden"
+                  aria-label={t('Choose a CV JSON file')}
+                  onChange={e => {
+                    const f = e.target.files?.[0]
+                    e.target.value = ''
+                    if (f) void importJSONFile(f)
+                  }} />
               </div>
               {importOpen && (
                 <div className="space-y-2">
@@ -366,6 +527,45 @@ function EditorBody({ job, close }: { job?: Job; close: () => void }) {
                       setImportOpen(false)
                     } catch (e) { toast.error(err(e)) }
                   }}>{t('Import for review')}</Button>
+                </div>
+              )}
+              {jsonError && <Problem>{jsonError}</Problem>}
+              {jsonImport && (
+                <div className="space-y-2 rounded-xl border p-4">
+                  <h3 className="font-semibold">
+                    {t('Review this JSON CV before replacing your current one.')}
+                  </h3>
+                  <p className="text-muted-foreground">{t('File: {name}', { name: jsonImport.fileName })}</p>
+                  <p className="font-semibold">
+                    {jsonImport.document.basics.name || t('No name in this file')}
+                  </p>
+                  {jsonImport.document.basics.headline && (
+                    <p className="text-muted-foreground">{jsonImport.document.basics.headline}</p>
+                  )}
+                  <p>{t('{n} section(s), {m} item(s)', { n: jsonSections.length, m: jsonItems })}</p>
+                  {(jsonHiddenSections > 0 || jsonHiddenItems > 0) && (
+                    <p>{t('{n} hidden section(s), {m} hidden item(s)',
+                      { n: jsonHiddenSections, m: jsonHiddenItems })}</p>
+                  )}
+                  <p className="text-muted-foreground">
+                    {t('Sections: {list}', {
+                      list: jsonSections
+                        .map(sec => sec.title + (sec.visible ? '' : ` (${t('hidden')})`))
+                        .join(' · ') || '—',
+                    })}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button className="h-10" onClick={() => {
+                      edit(jsonImport.document)
+                      setJsonImport(null)
+                      toast.success(t('JSON CV imported — review the result.'))
+                    }}>
+                      {t('Use this CV')}
+                    </Button>
+                    <Button variant="outline" className="h-10" onClick={() => setJsonImport(null)}>
+                      {t('Cancel')}
+                    </Button>
+                  </div>
                 </div>
               )}
             </div>
@@ -384,7 +584,13 @@ function EditorBody({ job, close }: { job?: Job; close: () => void }) {
                   <FileText />{t('Exact PDF preview')}
                 </Button>
                 <Button variant="outline" className="h-10" onClick={async () => {
-                  try { setAtsText((await pdfText(doc)).text) } catch (e) { toast.error(err(e)) }
+                  const gen = contentGen.current
+                  try {
+                    const out = await pdfText(doc)
+                    if (contentGen.current === gen) setAtsText(out.text)
+                  } catch (e) {
+                    if (contentGen.current === gen) toast.error(err(e))
+                  }
                 }}>
                   <FileText />{t('Text extracted from PDF (ATS check)')}
                 </Button>
@@ -405,7 +611,13 @@ function EditorBody({ job, close }: { job?: Job; close: () => void }) {
                     {job.jd_full || job.jd_summary || t('No description saved for this job.')}
                   </p>
                   <Button variant="outline" className="h-10" onClick={async () => {
-                    try { setKeywords(await keywordCheck(job.id, doc)) } catch (e) { toast.error(err(e)) }
+                    const gen = contentGen.current
+                    try {
+                      const out = await keywordCheck(job.id, doc)
+                      if (contentGen.current === gen) setKeywords(out)
+                    } catch (e) {
+                      if (contentGen.current === gen) toast.error(err(e))
+                    }
                   }}>{t('Check keywords')}</Button>
                   {keywords && (
                     <div className="space-y-1">
@@ -441,7 +653,7 @@ function EditorBody({ job, close }: { job?: Job; close: () => void }) {
       </Body>
       <Footer>
         <Button variant="outline" className="h-11"
-          onClick={() => exportDoc(doc, 'json').then(b => saveBlob(b, 'cv.json')).catch(e => toast.error(err(e)))}>
+          onClick={() => saveBlob(localJSONBlob(doc), 'cv.json')}>
           <Download />{t('JSON')}
         </Button>
         <Button variant="outline" className="h-11"
@@ -461,6 +673,29 @@ function EditorBody({ job, close }: { job?: Job; close: () => void }) {
         )}
         <Button variant="outline" className="h-11" onClick={tryClose}>{t('Close')}</Button>
       </Footer>
+      <AlertDialog open={closePrompt} onOpenChange={o => !o && setClosePrompt(false)}>
+        <AlertDialogContent className="sm:max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('Your changes are not saved yet.')}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {saveState === 'conflict'
+                ? t('This CV was changed elsewhere, so your copy cannot be saved here. Download a local JSON copy, keep editing, or close anyway — the saved draft stays as it is.')
+                : t('Saving failed, so your latest changes are only in this window. Download a local JSON copy, keep editing, or close anyway — the last saved draft stays as it is.')}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="flex-wrap">
+            <AlertDialogCancel className="h-11">{t('Keep editing')}</AlertDialogCancel>
+            <Button variant="outline" className="h-11"
+              onClick={() => saveBlob(localJSONBlob(doc), 'cv-local-copy.json')}>
+              <Download />{t('Download my copy')}
+            </Button>
+            <AlertDialogAction variant="destructive" className="h-11"
+              onClick={() => { setClosePrompt(false); close() }}>
+              {t('Close anyway')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   )
 }

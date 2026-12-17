@@ -81,7 +81,7 @@ func TestCVBuilderAPI(t *testing.T) {
 	if resp := do(t, http.MethodPut, base+"/draft", string(raw)); resp.StatusCode != 200 {
 		t.Fatalf("draft put = %d", resp.StatusCode)
 	}
-	commit := `{"expected_current":0,"request_id":"api-req-1"}`
+	commit := `{"expected_current":0,"draft_revision":1,"request_id":"api-req-1"}`
 	resp = do(t, http.MethodPost, base+"/commit", commit)
 	var reply CVCommitReply
 	json.NewDecoder(resp.Body).Decode(&reply)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/khangpworking/braveduck-cli/internal/core/cvdoc"
 	"github.com/khangpworking/braveduck-cli/internal/service"
@@ -71,7 +72,7 @@ func (s *server) commitCVDraft(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	j, version, err := s.svc.CommitCVDraft(r.Context(), id, in.ExpectedCurrent, in.RequestID)
+	j, version, err := s.svc.CommitCVDraft(r.Context(), id, in.ExpectedCurrent, in.DraftRevision, in.RequestID)
 	if err != nil {
 		reply(w, 0, nil, err)
 		return
@@ -241,7 +242,28 @@ func (s *server) importCVText(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
+	// An exported CV JSON pasted/filed through the text import must be
+	// schema-validated as JSON, not flattened into "Imported text".
+	if trimmed := strings.TrimSpace(in.Text); strings.HasPrefix(trimmed, "{") && strings.Contains(trimmed, `"schema_version"`) {
+		doc, err := s.svc.ImportCVJSON(in.Text)
+		reply(w, http.StatusOK, CVImportReply{Document: doc}, err)
+		return
+	}
 	doc, err := s.svc.ImportCVText(in.Text)
+	reply(w, http.StatusOK, CVImportReply{Document: doc}, err)
+}
+
+// importCVJSON validates an exported CV JSON file (raw content in Text)
+// and returns the document for review. Nothing is saved: the editor
+// applies it only after the user confirms, so a wrong schema version or
+// invalid file (400) leaves the current draft untouched.
+func (s *server) importCVJSON(w http.ResponseWriter, r *http.Request) {
+	private(w)
+	var in CVImportRequest
+	if !decode(w, r, &in) {
+		return
+	}
+	doc, err := s.svc.ImportCVJSON(in.Text)
 	reply(w, http.StatusOK, CVImportReply{Document: doc}, err)
 }
 

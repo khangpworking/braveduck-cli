@@ -179,9 +179,12 @@ type CVDocSaveRequest struct {
 	Revision int64          `json:"revision"`
 }
 
-// CVCommitRequest freezes a job draft as the next version.
+// CVCommitRequest freezes a job draft as the next version. DraftRevision
+// is the revision of the draft the user reviewed; if another tab autosaved
+// since, the commit conflicts (409) instead of freezing that tab's content.
 type CVCommitRequest struct {
 	ExpectedCurrent int    `json:"expected_current"`
+	DraftRevision   int64  `json:"draft_revision"`
 	RequestID       string `json:"request_id"`
 }
 
@@ -203,7 +206,9 @@ type CVExportRequest struct {
 	Format   string         `json:"format" tstype:"'json' | 'markdown'"`
 }
 
-// CVImportRequest parses existing CV text for review.
+// CVImportRequest parses existing CV text for review. For
+// POST /api/cv/import-json, Text is the raw content of an exported CV JSON
+// file; it is schema-validated and returned for review, never saved.
 type CVImportRequest struct {
 	Text string `json:"text"`
 }

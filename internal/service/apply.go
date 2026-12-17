@@ -114,7 +114,10 @@ func (s *Service) applyCV(ctx context.Context, j jobs.Job) (string, error) {
 		}
 		return path, nil
 	}
-	pdf, _, err := s.JobCVPDF(ctx, j.ID, 0)
+	// Render exactly the version read for this apply (j.CVVersion), never
+	// "latest": a version committed after the job was read must not slip
+	// into a file named for the version the user reviewed.
+	pdf, _, err := s.JobCVPDF(ctx, j.ID, j.CVVersion)
 	if err != nil {
 		return "", fmt.Errorf("couldn't make the CV PDF: %w", err)
 	}
