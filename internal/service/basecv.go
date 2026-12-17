@@ -49,6 +49,7 @@ func (s *Service) BaseCV(ctx context.Context) (cv BaseCV, ok bool, err error) {
 	if err := json.Unmarshal([]byte(v), &cv); err != nil {
 		return BaseCV{}, false, err
 	}
+	cv.Path = s.resolveDataPath(cv.Path, "cv")
 	if _, err := os.Stat(cv.Path); err != nil {
 		return BaseCV{}, false, nil // the file was removed by hand
 	}

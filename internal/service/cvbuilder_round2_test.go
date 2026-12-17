@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -144,5 +145,39 @@ func TestHostedCVIsolationSameJobID(t *testing.T) {
 		if err != nil || len(versions) != 1 {
 			t.Fatalf("versions = %+v, %v", versions, err)
 		}
+	}
+}
+
+// A data directory restored/moved to a new location: stored absolute CV
+// paths re-anchor to the new directory instead of reporting the file gone.
+func TestMovedDataDirReanchorsCVPaths(t *testing.T) {
+	s, id := docSvc(t)
+	ctx := context.Background()
+	cv := "# Nguyễn Văn A\n\n## Kinh nghiệm\n- Công ty Vịt Vàng: xây dựng API Go và SQLite cho đội vận hành, giảm 60% thời gian báo cáo."
+	j, err := s.SubmitCV(ctx, id, cv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldDir := filepath.Dir(filepath.Dir(j.CVPath)) // <data>/cvs/job-1-v1.md
+	newDir := filepath.Join(t.TempDir(), "restored")
+	if err := os.MkdirAll(filepath.Join(newDir, "cvs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(j.CVPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(newDir, "cvs", filepath.Base(j.CVPath)), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate the move: original location gone, service pointed at new dir.
+	if err := os.Rename(oldDir, oldDir+"-moved-away"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Rename(oldDir+"-moved-away", oldDir) })
+	s.SetDataDir(newDir)
+	md, _, err := s.CV(ctx, id)
+	if err != nil || !strings.Contains(md, "Nguyễn Văn A") {
+		t.Fatalf("CV after move = %q, %v", md, err)
 	}
 }

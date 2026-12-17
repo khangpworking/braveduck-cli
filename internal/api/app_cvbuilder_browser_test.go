@@ -48,13 +48,12 @@ func TestAppCVBuilder(t *testing.T) {
 // Mobile width, Vietnamese UI: create a master CV at 375px with no
 // horizontal overflow, and the autosave lands.
 func TestAppCVBuilderMobileVietnamese(t *testing.T) {
+	t.Setenv("BRAVEDUCK_LANG", "vi")
 	ctx := context.Background()
 	page, svc := settingsApp(t, []jobs.Job{{Title: "Go Engineer", Company: "Duck Co", Status: "saved",
 		URL: "https://example.com/j/1"}}, 375, nil)
-	page.MustEval(`() => {
-		const b = [...document.querySelectorAll("button")].find(x => x.textContent.includes("CV của bạn"))
-		if (b) b.click()
-	}`)
+	tap(openSettings(page, "Cài đặt"), "button", "^CV của bạn$")
+	winTitled(page, "CV của bạn")
 	page.MustElementR("[role=dialog] button", "Tạo CV")
 	page.MustEval(`() => [...document.querySelectorAll("[role=dialog] button")].find(b => b.textContent.trim() === "Tạo CV").click()`)
 	page.MustElementR("[role=dialog] h2", "^CV gốc$")

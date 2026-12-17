@@ -156,6 +156,24 @@ func (s *Service) SaveJobCVDraft(ctx context.Context, id int64, d cvdoc.Document
 	return CVDocState{Document: d, Revision: rev, Exists: true, BaseVersion: j.CVVersion, CurrentVersion: j.CVVersion}, nil
 }
 
+// resolveDataPath re-anchors a stored absolute path (CV files record
+// theirs) to this data directory when the original location is gone —
+// a backup restored elsewhere, or the data dir moved. The stored path
+// wins while it exists; otherwise <data dir>/<subdir>/<basename>.
+func (s *Service) resolveDataPath(path, subdir string) string {
+	if path == "" || s.profilePath == "" {
+		return path
+	}
+	if _, err := os.Stat(path); err == nil {
+		return path
+	}
+	alt := filepath.Join(filepath.Dir(s.profilePath), subdir, filepath.Base(path))
+	if _, err := os.Stat(alt); err == nil {
+		return alt
+	}
+	return path
+}
+
 // versionDocument loads a committed version as a structured document: the
 // snapshot when there is one, else the legacy Markdown imported for review
 // (original text preserved in sections; the file itself is untouched).
@@ -168,7 +186,7 @@ func (s *Service) versionDocument(ctx context.Context, j jobs.Job, version int) 
 	} else if ok {
 		return decodeDoc(sn.Doc)
 	}
-	path := j.CVPath
+	path := s.resolveDataPath(j.CVPath, "cvs")
 	if version != j.CVVersion {
 		if s.profilePath == "" {
 			return cvdoc.Document{}, errors.New("no data dir configured")
@@ -392,7 +410,7 @@ func (s *Service) JobCVPDF(ctx context.Context, id int64, version int) ([]byte, 
 		pdf, err := s.RenderDocumentPDF(ctx, d)
 		return pdf, j, err
 	}
-	path := j.CVPath
+	path := s.resolveDataPath(j.CVPath, "cvs")
 	if version != j.CVVersion {
 		path = filepath.Join(filepath.Dir(s.profilePath), "cvs", fmt.Sprintf("job-%d-v%d.md", id, version))
 	}

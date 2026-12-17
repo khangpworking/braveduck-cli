@@ -139,7 +139,7 @@ func (s *Service) CV(ctx context.Context, id int64) (string, jobs.Job, error) {
 	if j.CVPath == "" {
 		return "", j, fmt.Errorf("%w: no tailored CV for this job yet", ErrNotFound)
 	}
-	b, err := os.ReadFile(j.CVPath)
+	b, err := os.ReadFile(s.resolveDataPath(j.CVPath, "cvs"))
 	if err != nil {
 		return "", j, fmt.Errorf("%w: the CV file is gone (%v)", ErrNotFound, err)
 	}
