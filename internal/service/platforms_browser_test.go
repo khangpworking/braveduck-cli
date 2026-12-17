@@ -27,6 +27,9 @@ import (
 // server-side expiry noticed → disconnect.
 func TestConnectEndToEndWithRealBrowser(t *testing.T) {
 	t.Setenv(vault.PassphraseEnv, "")
+	origOpenVault := openVault
+	openVault = vault.OpenFile
+	t.Cleanup(func() { openVault = origOpenVault })
 	var revoked atomic.Bool
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /signin", func(w http.ResponseWriter, _ *http.Request) {
