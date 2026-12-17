@@ -94,6 +94,9 @@ type Options struct {
 	// by path stay on for them. "" for a server nobody sits at.
 	Owner string
 
+	// MuseKeyHashFile opts in to the separate, validation-only MCP endpoint.
+	MuseKeyHashFile string
+
 	// Tick is how often each user's scheduler looks for due work (crawls,
 	// rating, sweeps, backups); 0 turns schedulers off (tests).
 	Tick time.Duration
@@ -104,6 +107,7 @@ type Server struct {
 	opts   Options
 	ctx    context.Context // ends every user's scheduler
 	cancel context.CancelFunc
+	muse   http.Handler
 	logins *loginUsers     // nil: no users file to check
 	access *accessVerifier // nil: the proxy names the user (UserHeader + Secret)
 
@@ -130,6 +134,8 @@ var validUser = regexp.MustCompile(`^[a-z0-9][a-z0-9._@-]{0,63}$`)
 func New(ctx context.Context, opts Options) (*Server, error) {
 	viaAccess := opts.AccessTeam != "" || opts.AccessAUD != ""
 	switch {
+	case opts.MuseKeyHashFile != "" && !validUser.MatchString(strings.ToLower(strings.TrimSpace(opts.Owner))):
+		return nil, errors.New("hosted: the Muse connector requires a valid owner")
 	case opts.Dir == "":
 		return nil, errors.New("hosted: no users directory")
 	case !viaAccess && opts.UserHeader == "":
@@ -159,6 +165,9 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	s := &Server{opts: opts, ctx: ctx, cancel: cancel, access: access, users: map[string]*tenant{}}
+	if opts.MuseKeyHashFile != "" {
+		s.muse = museHandler()
+	}
 	if opts.UsersFile != "" {
 		s.logins = &loginUsers{path: opts.UsersFile}
 	}
@@ -241,6 +250,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusForbidden, "braveduck only answers through its login proxy")
 			return
 		}
+	}
+	if r.URL.Path == musePath {
+		s.serveMuse(w, r)
+		return
 	}
 	if r.URL.Path == MCPPath {
 		s.serveAgent(w, r)

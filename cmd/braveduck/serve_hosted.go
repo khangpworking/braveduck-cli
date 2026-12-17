@@ -41,6 +41,7 @@ func cmdServeHosted(ctx context.Context, args []string) error {
 	maxUsers := fs.Int("max-users", 50, "most users the server holds")
 	maxBrowsers := fs.Int("max-browsers", 2, "most browsers (crawls, page fetches, PDFs) running at once, for all users together")
 	logout := fs.String("logout-url", "", "the login service's log-out page, linked from the board")
+	museHash := fs.String("muse-key-hash-file", "", "SHA-256 digest file enabling the owner’s dry-run-only Muse connector at /mcp/muse")
 	scannerAddr := fs.String("scanner-addr", "", "listen address for the Facebook scanner (fb-watcher); off when empty — never expose it publicly")
 	scannerKeyFile := fs.String("scanner-key-file", "", "file holding the scanner's key (required with --scanner-addr)")
 	usersFile := fs.String("login-users-file", "", "the login service's users file (Authelia's users_database.yml): agent keys of users removed or disabled there stop working")
@@ -75,7 +76,8 @@ func cmdServeHosted(ctx context.Context, args []string) error {
 	srvCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	h, err := hosted.New(srvCtx, hosted.Options{
-		Dir: *users, UserHeader: *header, Secret: secret,
+		MuseKeyHashFile: *museHash,
+		Dir:             *users, UserHeader: *header, Secret: secret,
 		MaxUsers: *maxUsers, LogoutURL: *logout, JevDaily: *jevDaily, MaxJobs: *maxJobs, UsersFile: *usersFile, Tick: time.Minute,
 		AccessTeam: *accessTeam, AccessAUD: *accessAUD, FBWatcher: fbw, Owner: *owner, Companies: company.New(),
 	})

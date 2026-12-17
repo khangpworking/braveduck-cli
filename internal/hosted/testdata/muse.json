@@ -1,0 +1,19 @@
+{
+  "source": "facebook_group",
+  "group_id": "1092167969340374",
+  "group_name": "KHU PHỐ FREELANCER",
+  "window": {
+    "from": "2026-12-17T08:00:00+07:00",
+    "to": "2026-12-18T08:00:00+07:00"
+  },
+  "complete": true,
+  "posts": [
+    {
+      "published_at": "2026-12-17T20:50:05+07:00",
+      "permalink": "https://facebook.com/groups/1092167969340374/permalink/1593785822511917/",
+      "text": "[SYNTHETIC DRY RUN ONLY] Not the original post. Do not import."
+    }
+  ],
+  "batch_id": "fixture_dry_run_01",
+  "dry_run": true
+}
