@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/khangpworking/braveduck-cli/internal/core/cvdoc"
+	"github.com/khangpworking/braveduck-cli/internal/core/cvfile"
 	"github.com/khangpworking/braveduck-cli/internal/core/jobs"
 	"github.com/khangpworking/braveduck-cli/internal/core/markdown"
 	"github.com/khangpworking/braveduck-cli/internal/store"
@@ -401,4 +402,48 @@ func (s *Service) JobCVPDF(ctx context.Context, id int64, version int) ([]byte, 
 	}
 	pdf, err := renderHTMLPDF(ctx, markdown.Page(j.Title, markdown.ToHTML(string(b))))
 	return pdf, j, err
+}
+
+// ImportUploadedCV parses the uploaded base CV into a reviewable draft
+// document, using the same text extraction as the upload itself. The
+// uploaded file is never modified; unclassified text is preserved by
+// cvdoc.ImportText. It returns the document and the extracted text so the
+// editor can show exactly what was read.
+func (s *Service) ImportUploadedCV(ctx context.Context) (cvdoc.Document, string, string, error) {
+	cv, ok, err := s.BaseCV(ctx)
+	if err != nil {
+		return cvdoc.Document{}, "", "", err
+	}
+	if !ok {
+		return cvdoc.Document{}, "", "", fmt.Errorf("%w: no uploaded CV yet", ErrNotFound)
+	}
+	data, err := os.ReadFile(cv.Path)
+	if err != nil {
+		return cvdoc.Document{}, "", "", fmt.Errorf("%w: the uploaded CV file is gone", ErrNotFound)
+	}
+	kind, err := cvfile.Detect(cv.Name, data)
+	if err != nil {
+		return cvdoc.Document{}, "", "", fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+	text, err := cvfile.Text(ctx, kind, data)
+	if err != nil {
+		return cvdoc.Document{}, "", "", fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+	doc, err := s.ImportCVText(text)
+	return doc, text, cv.Name, err
+}
+
+// DocumentPDFText renders the document through the one PDF path and
+// extracts the text back out of that PDF — what an ATS-style parser sees,
+// in reading order. It is a check, not a guarantee of acceptance.
+func (s *Service) DocumentPDFText(ctx context.Context, d cvdoc.Document) (string, error) {
+	pdf, err := s.RenderDocumentPDF(ctx, d)
+	if err != nil {
+		return "", err
+	}
+	text, err := cvfile.Text(ctx, cvfile.PDF, pdf)
+	if err != nil {
+		return "", fmt.Errorf("the exported PDF has no readable text layer: %w", err)
+	}
+	return text, nil
 }

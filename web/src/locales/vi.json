@@ -796,5 +796,9 @@
   "Projects": "Dự án",
   "Certifications": "Chứng chỉ",
   "Languages": "Ngoại ngữ",
-  "Custom section": "Phần tuỳ chỉnh"
+  "Custom section": "Phần tuỳ chỉnh",
+  "Import from uploaded CV": "Nhập từ CV đã tải lên",
+  "Imported from your uploaded CV — review it before saving a version.": "Đã nhập từ CV bạn đã tải lên — hãy kiểm tra lại trước khi lưu phiên bản.",
+  "Text extracted from PDF (ATS check)": "Văn bản trích từ PDF (kiểm tra ATS)",
+  "This is the text read back from the exported PDF, in reading order. It is a check only, with no guarantee of hiring-system acceptance.": "Đây là văn bản đọc lại từ PDF đã xuất, theo thứ tự đọc. Chỉ để kiểm tra, không đảm bảo hệ thống tuyển dụng sẽ chấp nhận."
 }

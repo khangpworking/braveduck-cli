@@ -260,3 +260,25 @@ func (s *server) cvKeywords(w http.ResponseWriter, r *http.Request) {
 }
 
 var _ = cvdoc.SchemaVersion
+
+// importUploadedCV parses the uploaded base CV into a reviewable document.
+func (s *server) importUploadedCV(w http.ResponseWriter, r *http.Request) {
+	private(w)
+	doc, text, source, err := s.svc.ImportUploadedCV(r.Context())
+	reply(w, http.StatusOK, CVImportReply{Document: doc, Text: text, Source: source}, err)
+}
+
+// cvPDFText shows the text extracted from the exact exported PDF.
+func (s *server) cvPDFText(w http.ResponseWriter, r *http.Request) {
+	private(w)
+	var in CVDocSaveRequest
+	if !decode(w, r, &in) {
+		return
+	}
+	text, err := s.svc.DocumentPDFText(context.WithoutCancel(r.Context()), in.Document)
+	if err != nil {
+		pdfErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, CVPDFTextReply{Text: text})
+}

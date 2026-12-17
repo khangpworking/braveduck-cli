@@ -20,7 +20,7 @@ const SchemaVersion = 1
 
 // RendererRevision is frozen into committed snapshots so a reviewed PDF can
 // be reproduced (or its difference explained) later.
-const RendererRevision = "cvdoc-1"
+const RendererRevision = "cvdoc-2"
 
 // Bounds. The document JSON is also capped by the HTTP payload limit.
 const (
@@ -363,10 +363,12 @@ func (d Document) PlainText() string {
 	return strings.Join(parts, "\n")
 }
 
+// fontStacks lead with the bundled Noto subsets (fonts.go); system fonts
+// are only a fallback for glyphs outside the subset.
 var fontStacks = map[string]string{
-	"sans":  "'DejaVu Sans','Noto Sans','Liberation Sans',Arial,sans-serif",
-	"serif": "'DejaVu Serif','Noto Serif','Liberation Serif',Georgia,serif",
-	"mono":  "'DejaVu Sans Mono','Liberation Mono',monospace",
+	"sans":  "'BraveDuck Noto Sans','DejaVu Sans','Noto Sans',Arial,sans-serif",
+	"serif": "'BraveDuck Noto Serif','DejaVu Serif','Noto Serif',Georgia,serif",
+	"mono":  "'BraveDuck Noto Sans Mono','DejaVu Sans Mono',monospace",
 }
 
 func esc(s string) string { return html.EscapeString(s) }
@@ -494,7 +496,7 @@ func (d Document) HTML() string {
 		extra = ".cols{display:flex;gap:8mm}.side{width:32%;flex:none}.main{flex:1;min-width:0}.side h2{border-bottom:none}"
 	}
 	return fmt.Sprintf(`<!doctype html><html><head><meta charset="utf-8"><title>%s</title><style>
-@page{size:A4;margin:%gmm}
+%s@page{size:A4;margin:%gmm}
 *{box-sizing:border-box}
 body{font-family:%s;font-size:%gpt;line-height:%g;color:#1a1a1a;margin:0;overflow-wrap:break-word}
 h1{font-size:1.9em;margin:0;color:%s}
@@ -513,6 +515,6 @@ li{margin:.12em 0}
 a{color:%s;text-decoration:none;overflow-wrap:anywhere}
 %s
 </style></head><body>%s</body></html>`,
-		esc(name), p.Margin, fontStacks[p.Font], p.FontSize, p.Spacing,
+		esc(name), fontFaceCSS(p.Font), p.Margin, fontStacks[p.Font], p.FontSize, p.Spacing,
 		p.Accent, p.Accent, p.Accent, p.Accent, extra, body.String())
 }

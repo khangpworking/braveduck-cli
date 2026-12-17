@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/khangpworking/braveduck-cli/internal/core/jobs"
 	"github.com/khangpworking/braveduck-cli/internal/store"
@@ -95,10 +96,12 @@ const maxCVVersions = 30
 // <data dir>/cvs, private to the user.
 func (s *Service) SubmitCV(ctx context.Context, id int64, markdown string) (jobs.Job, error) {
 	markdown = strings.TrimSpace(markdown)
-	if len([]rune(markdown)) < 50 {
+	// R-DOC04 caps characters, not bytes: Vietnamese text must not hit the
+	// limit early. The HTTP payload cap (api decode, 1 MiB) is separate.
+	if utf8.RuneCountInString(markdown) < 50 {
 		return jobs.Job{}, fmt.Errorf("%w: the CV is empty or too short", ErrInvalid)
 	}
-	if len(markdown) > maxCVChars {
+	if utf8.RuneCountInString(markdown) > maxCVChars {
 		return jobs.Job{}, fmt.Errorf("%w: the CV is over %d characters", ErrInvalid, maxCVChars)
 	}
 	if _, err := s.GetJob(ctx, id); err != nil {
@@ -206,7 +209,7 @@ func (s *Service) SubmitDraft(ctx context.Context, id int64, d Draft) (jobs.Job,
 	if d.Subject == "" || len(d.Subject) > 300 {
 		return jobs.Job{}, fmt.Errorf("%w: a subject (up to 300 characters) is required", ErrInvalid)
 	}
-	if len([]rune(d.Body)) < 20 || len(d.Body) > 20_000 {
+	if utf8.RuneCountInString(d.Body) < 20 || utf8.RuneCountInString(d.Body) > 20_000 {
 		return jobs.Job{}, fmt.Errorf("%w: the body must be 20-20000 characters", ErrInvalid)
 	}
 	raw, _ := json.Marshal(d)

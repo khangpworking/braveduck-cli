@@ -65,6 +65,8 @@ func Handler(st *store.Store, svc *service.Service, token string) http.Handler {
 	mux.HandleFunc("POST /api/cv/preview.pdf", s.previewCVDoc)
 	mux.HandleFunc("POST /api/cv/export", s.exportCVDoc)
 	mux.HandleFunc("POST /api/cv/import", s.importCVText)
+	mux.HandleFunc("POST /api/cv/import-uploaded", s.importUploadedCV)
+	mux.HandleFunc("POST /api/cv/pdf-text", s.cvPDFText)
 	mux.HandleFunc("GET /api/jobs/{id}/cv/draft", s.getJobCVDraft)
 	mux.HandleFunc("PUT /api/jobs/{id}/cv/draft", s.putJobCVDraft)
 	mux.HandleFunc("GET /api/jobs/{id}/cv/draft.pdf", s.jobCVDraftPDF)

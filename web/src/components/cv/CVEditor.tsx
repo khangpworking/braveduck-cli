@@ -12,7 +12,7 @@ import { toast } from 'sonner'
 import { jobChanged, type Job } from '@/lib/api'
 import {
   Autosaver, History, blankItem, blankSection, commitDraft, estimatePages, exportDoc,
-  getJobDraft, getMasterCV, getVersion, importText, keywordCheck, listVersions, move,
+  getJobDraft, getMasterCV, getVersion, importText, importUploaded, keywordCheck, listVersions, move, pdfText,
   newId, previewHTML, previewPDF, saveBlob, saveJobDraft, saveMasterCV,
   type CVDocState, type CVDocument, type SaveState,
 } from '@/lib/cvBuilder'
@@ -54,6 +54,7 @@ function EditorBody({ job, close }: { job?: Job; close: () => void }) {
   const [pane, setPane] = useState<'edit' | 'preview'>('edit')
   const [pdfUrl, setPdfUrl] = useState('')
   const [keywords, setKeywords] = useState<{ matched: string[]; missing: string[] } | null>(null)
+  const [atsText, setAtsText] = useState<string | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   const [importValue, setImportValue] = useState('')
   const history = useRef(new History())
@@ -337,9 +338,20 @@ function EditorBody({ job, close }: { job?: Job; close: () => void }) {
             </div>
             <PresentationForm doc={doc} patch={patch} />
             <div className="mt-5 space-y-2">
-              <Button variant="outline" className="h-10" onClick={() => setImportOpen(o => !o)}>
-                <Upload />{t('Start from existing CV text')}
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" className="h-10" onClick={() => setImportOpen(o => !o)}>
+                  <Upload />{t('Start from existing CV text')}
+                </Button>
+                <Button variant="outline" className="h-10" onClick={async () => {
+                  try {
+                    const out = await importUploaded()
+                    edit(out.document)
+                    toast.success(t('Imported from your uploaded CV — review it before saving a version.'))
+                  } catch (e) { toast.error(err(e)) }
+                }}>
+                  <Upload />{t('Import from uploaded CV')}
+                </Button>
+              </div>
               {importOpen && (
                 <div className="space-y-2">
                   <Textarea value={importValue} className="min-h-32" aria-label={t('Paste your CV text')}
@@ -367,9 +379,25 @@ function EditorBody({ job, close }: { job?: Job; close: () => void }) {
               ) : (
                 <iframe title={t('CV preview')} sandbox="" srcDoc={preview} className="h-160 w-full rounded-xl border bg-white" />
               )}
-              <Button variant="outline" className="h-10" onClick={showExactPDF}>
-                <FileText />{t('Exact PDF preview')}
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" className="h-10" onClick={showExactPDF}>
+                  <FileText />{t('Exact PDF preview')}
+                </Button>
+                <Button variant="outline" className="h-10" onClick={async () => {
+                  try { setAtsText((await pdfText(doc)).text) } catch (e) { toast.error(err(e)) }
+                }}>
+                  <FileText />{t('Text extracted from PDF (ATS check)')}
+                </Button>
+              </div>
+              {atsText !== null && (
+                <div className="space-y-1 rounded-xl border p-4">
+                  <h3 className="font-semibold">{t('Text extracted from PDF (ATS check)')}</h3>
+                  <p className="text-muted-foreground">
+                    {t('This is the text read back from the exported PDF, in reading order. It is a check only, with no guarantee of hiring-system acceptance.')}
+                  </p>
+                  <pre className="max-h-96 overflow-auto whitespace-pre-wrap text-sm">{atsText}</pre>
+                </div>
+              )}
               {job && (
                 <div className="space-y-2 rounded-xl border p-4">
                   <h3 className="font-semibold">{t('Job description')}</h3>

@@ -237,8 +237,17 @@ export interface CVImportRequest {
   text: string;
 }
 /**
- * CVImportReply is the parsed document.
+ * CVImportReply is the parsed document. Text/Source are set when the
+ * import came from the uploaded base CV (the extracted text, for review).
  */
 export interface CVImportReply {
   document: cvdoc.Document;
+  text?: string;
+  source?: string;
+}
+/**
+ * CVPDFTextReply is the text extracted from the exported PDF.
+ */
+export interface CVPDFTextReply {
+  text: string;
 }

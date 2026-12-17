@@ -139,3 +139,17 @@ func TestCVBuilderAPI(t *testing.T) {
 		t.Fatalf("unauthenticated master = %d", resp2.StatusCode)
 	}
 }
+
+// The HTTP payload cap is separate from the R-DOC04 character cap: an
+// over-1MiB JSON body is refused before any document validation.
+func TestCVBuilderPayloadCap(t *testing.T) {
+	ts, _ := newTestServer(t)
+	big := `{"text":"` + strings.Repeat("ế", 600_000) + `"}`
+	if resp := do(t, http.MethodPost, ts.URL+"/api/cv/import", big); resp.StatusCode != 400 {
+		t.Fatalf("oversized import payload = %d, want 400", resp.StatusCode)
+	}
+	// Import-uploaded with nothing uploaded is a clean 404.
+	if resp := do(t, http.MethodPost, ts.URL+"/api/cv/import-uploaded", ""); resp.StatusCode != 404 {
+		t.Fatalf("import-uploaded without upload = %d, want 404", resp.StatusCode)
+	}
+}

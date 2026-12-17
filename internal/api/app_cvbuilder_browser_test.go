@@ -44,3 +44,28 @@ func TestAppCVBuilder(t *testing.T) {
 	page.MustEval(`() => [...document.querySelectorAll("[role=dialog] button")].find(b => b.textContent.trim() === "Save version").click()`)
 	toastSays(page, "Version 1 saved")
 }
+
+// Mobile width, Vietnamese UI: create a master CV at 375px with no
+// horizontal overflow, and the autosave lands.
+func TestAppCVBuilderMobileVietnamese(t *testing.T) {
+	ctx := context.Background()
+	page, svc := settingsApp(t, []jobs.Job{{Title: "Go Engineer", Company: "Duck Co", Status: "saved",
+		URL: "https://example.com/j/1"}}, 375, nil)
+	page.MustEval(`() => {
+		const b = [...document.querySelectorAll("button")].find(x => x.textContent.includes("CV của bạn"))
+		if (b) b.click()
+	}`)
+	page.MustElementR("[role=dialog] button", "Tạo CV")
+	page.MustEval(`() => [...document.querySelectorAll("[role=dialog] button")].find(b => b.textContent.trim() === "Tạo CV").click()`)
+	page.MustElementR("[role=dialog] h2", "^CV gốc$")
+	name := page.MustElementR("[role=dialog] label", "Họ và tên").MustElement("input")
+	name.MustInput("Nguyễn Văn A")
+	waitUntil(t, func() bool {
+		st, err := svc.MasterCV(ctx)
+		return err == nil && st.Exists && st.Document.Basics.Name == "Nguyễn Văn A"
+	}, "mobile master CV was not autosaved")
+	overflow := page.MustEval(`() => document.documentElement.scrollWidth - document.documentElement.clientWidth`).Int()
+	if overflow > 1 {
+		t.Fatalf("horizontal overflow at 375px: %dpx", overflow)
+	}
+}

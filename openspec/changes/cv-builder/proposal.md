@@ -27,7 +27,7 @@ intact.
   (R-DOC05, R-DOC06, R-APL01 unchanged). No new production service; one
   Go binary (R-DAT07).
 
-## Decision needed from the owner: R-DOC04 unit
+## Owner decision (17 December 2026): R-DOC04 unit
 
 R-DOC04 says a tailored CV is "at most 100,000 characters".
 `SubmitCV` in `internal/service/documents.go` checks Go byte length
@@ -66,3 +66,11 @@ section shapes were informed by the plan only.
   and assisted apply; the Markdown renderer stays for legacy versions.
 - Owner approval is required before this lands; the implementation sits
   on the `cv-builder` branch for review.
+
+Resolution: the owner kept the spec at 100,000 characters. `SubmitCV`
+counts `utf8.RuneCountInString`, the board counts code points, the
+separate 1 MiB HTTP payload cap is unchanged, and Vietnamese boundary
+tests (99,999 / 100,000 / 100,001) pin the behaviour. The native
+implementation (no Reactive Resume dependency) was accepted. Formal
+approval of this change is still pending after the mandatory
+verification round.

@@ -11,6 +11,9 @@ export type CVSection = cvdoc.Section
 export type CVItem = cvdoc.Item
 export type CVDocState = service.CVDocState
 
+/** Character count matching Go's utf8.RuneCountInString (R-DOC04). */
+export const runeCount = (s: string): number => [...s].length
+
 let seq = 0
 export function newId(prefix: string): string {
   seq += 1
@@ -147,6 +150,9 @@ export const listVersions = (id: number) => api<service.CVVersionInfo[]>('GET', 
 export const getVersion = (id: number, version: number) =>
   api<wire.CVVersionReply>('GET', `/jobs/${id}/cv/versions/${version}`)
 export const importText = (text: string) => api<wire.CVImportReply>('POST', '/cv/import', { text })
+export const importUploaded = () => api<wire.CVImportReply>('POST', '/cv/import-uploaded')
+export const pdfText = (document: CVDocument) =>
+  api<wire.CVPDFTextReply>('POST', '/cv/pdf-text', { document, revision: 0 })
 export const keywordCheck = (id: number, document: CVDocument) =>
   api<cvdoc.KeywordCheck>('POST', `/jobs/${id}/cv/keywords`, { document, revision: 0 })
 
@@ -236,7 +242,7 @@ article{margin-bottom:.7em} p{margin:.25em 0;white-space:pre-wrap} ul{margin:.25
 
 /** Rough page estimate for the overflow warning (exact count is in the PDF). */
 export function estimatePages(doc: CVDocument): number {
-  let chars = doc.basics.summary.length
+  let chars = runeCount(doc.basics.summary)
   let lines = 6
   for (const s of doc.sections) {
     if (!s.visible) continue
@@ -244,7 +250,7 @@ export function estimatePages(doc: CVDocument): number {
     for (const it of s.items) {
       if (!it.visible) continue
       lines += 2 + it.bullets.filter(b => b.trim()).length
-      chars += it.summary.length + it.bullets.join('').length
+      chars += runeCount(it.summary) + runeCount(it.bullets.join(''))
     }
   }
   const perPage = Math.floor(2600 * (10.5 / doc.presentation.font_size) * (1.45 / doc.presentation.spacing))

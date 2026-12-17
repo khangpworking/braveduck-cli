@@ -20,7 +20,7 @@ export const SchemaVersion = 1;
  * RendererRevision is frozen into committed snapshots so a reviewed PDF can
  * be reproduced (or its difference explained) later.
  */
-export const RendererRevision = "cvdoc-1";
+export const RendererRevision = "cvdoc-2";
 /**
  * Bounds. The document JSON is also capped by the HTTP payload limit.
  */

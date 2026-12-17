@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from './api'
-import { Autosaver, History, blankSection, estimatePages, move, previewHTML, type CVDocument } from './cvBuilder'
+import { Autosaver, History, blankSection, estimatePages, move, previewHTML, runeCount, type CVDocument } from './cvBuilder'
 
 const doc = (name: string): CVDocument => ({
   schema_version: 1,
@@ -71,5 +71,13 @@ describe('previewHTML', () => {
     expect(h).toContain('Built APIs')
     expect(h).not.toContain('<script>x')
     expect(estimatePages(d)).toBe(1)
+  })
+})
+
+describe('runeCount (R-DOC04)', () => {
+  it('counts characters like Go utf8.RuneCountInString, not bytes or UTF-16 units', () => {
+    expect(runeCount('ế'.repeat(100_000))).toBe(100_000)
+    expect(runeCount('Nguyễn Văn A')).toBe(12)
+    expect(runeCount('a😀b')).toBe(3)
   })
 })

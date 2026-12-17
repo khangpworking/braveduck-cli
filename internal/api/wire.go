@@ -208,7 +208,15 @@ type CVImportRequest struct {
 	Text string `json:"text"`
 }
 
-// CVImportReply is the parsed document.
+// CVImportReply is the parsed document. Text/Source are set when the
+// import came from the uploaded base CV (the extracted text, for review).
 type CVImportReply struct {
 	Document cvdoc.Document `json:"document"`
+	Text     string         `json:"text,omitempty"`
+	Source   string         `json:"source,omitempty"`
+}
+
+// CVPDFTextReply is the text extracted from the exported PDF.
+type CVPDFTextReply struct {
+	Text string `json:"text"`
 }

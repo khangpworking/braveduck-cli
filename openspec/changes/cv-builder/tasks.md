@@ -17,7 +17,12 @@
   import review, keyword check, EN/VI strings.
 - [x] Unit/API/browser tests and isolated end-to-end verification with
   synthetic data (see branch handoff for commands and results).
-- [ ] Owner: decide the R-DOC04 unit (characters vs bytes) — behaviour
-  unchanged until then.
+- [x] Owner decision (17 Dec 2026): R-DOC04 stays 100,000 characters;
+  Go counts runes (`utf8.RuneCountInString`), the frontend counts code
+  points, the HTTP payload cap (1 MiB) stays separate, and Vietnamese
+  boundary tests cover 99,999 / 100,000 / 100,001 characters.
+- [x] Bundled subset Noto fonts (Apache-2.0, see
+  `internal/core/cvdoc/fonts/`), import from the uploaded base CV, and
+  the ATS view showing text extracted from the exported PDF.
 - [ ] Owner: approve this change before it lands; move R-DOC07 to
   R-DOC10 into `openspec/specs/profile-and-documents/spec.md` on archive.
