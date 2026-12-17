@@ -23,9 +23,9 @@ when something breaks, with your data scrubbed out
 
 ## What it does
 
-- **Finds jobs.** Built-in crawlers for VietnamWorks and CareerLink run on a
-  schedule from your search terms; paste a TopCV, VietnamWorks, JobOKO,
-  CareerLink or Facebook link (or plain job text) to add one yourself.
+- **Finds jobs.** VietnamWorks, CareerLink and Nghiên AI are searched on a
+  schedule using your search terms. Paste a TopCV, VietnamWorks, JobOKO,
+  CareerLink, Nghiên AI or Facebook link (or plain job text) to add one yourself.
   Duplicates are caught however a job arrives.
 - **Rates them against you.** Upload your CV and say what you want; every job
   gets an A–F score with reasons — from Jev (TypeSafe's decision model) by
@@ -50,6 +50,8 @@ braveduck add https://www.topcv.vn/viec-lam/...   # TopCV, VietnamWorks, JobOKO,
 braveduck add https://www.facebook.com/groups/.../posts/.../ - < post.txt   # Facebook: link + post text
 braveduck keywords add search_queries "n8n" "marketing ai"   # what the crawlers search for
 braveduck crawl        # fetch new jobs now (they also run on a schedule while the board is up)
+braveduck crawl nghienai   # first two pages per term, newest first
+braveduck add https://nghien.ai/v/...   # use an individual posting, not the search page
 braveduck today        # what to act on now
 braveduck list --search "ky su ai"   # accents optional
 braveduck export --out jobs.csv      # every job as a spreadsheet (--json for full records)

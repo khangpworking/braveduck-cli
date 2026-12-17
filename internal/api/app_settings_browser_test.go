@@ -257,14 +257,16 @@ func TestAppLocation(t *testing.T) {
 func TestAppSources(t *testing.T) {
 	ctx := context.Background()
 	vnw, cl := &countingCrawler{id: "vietnamworks"}, &countingCrawler{id: "careerlink"}
+	nghien := &countingCrawler{id: "nghienai"}
 	page, svc := settingsApp(t, appJobs(), 1280, func(svc *service.Service) {
-		svc.SetCrawlers(vnw, cl)
+		svc.SetCrawlers(vnw, cl, nghien)
 		svc.SetCrawlSchedule(ctx, "vietnamworks", 120)
 		svc.SetCrawlSchedule(ctx, "careerlink", 0)
 	})
 	openWin(t, page, "^Job sources$", "Job sources")
 	waitText(t, page.MustElement(`[role=dialog] [data-source="vietnamworks"]`), "VietnamWorks")
 	waitText(t, page.MustElement(`[role=dialog] [data-source="careerlink"]`), "Not checked yet")
+	waitText(t, page.MustElement(`[role=dialog] [data-source="nghienai"]`), "Nghiên AI")
 	check := page.MustElementR("[role=dialog] button", "^Check now$")
 	if !check.MustProperty("disabled").Bool() {
 		t.Fatal("Check now works with no search terms")
@@ -283,13 +285,15 @@ func TestAppSources(t *testing.T) {
 	waitUntil(t, func() bool { return every("careerlink") == 60 }, "the schedule wasn't saved")
 	toastSays(page, "CareerLink: every hour")
 
-	// Search terms arrive (from anywhere): Check now checks both sites.
+	// Search terms arrive (from anywhere): Check now checks all three sites.
 	svc.SetKeywords(ctx, keyword.Sets{"search_queries": {"n8n"}})
 	page.MustWait(`() => { const b = [...document.querySelectorAll("[role=dialog] button")].find(b => b.textContent.trim() === "Check now"); return b && !b.disabled }`)
 	tap(page, "[role=dialog] button", "^Check now$")
-	toastSays(page, "Found 2 new jobs.")
-	if vnw.calls.Load() == 0 || cl.calls.Load() == 0 {
-		t.Fatalf("Check now didn't check every site that's on: vietnamworks %d, careerlink %d", vnw.calls.Load(), cl.calls.Load())
+	toastSays(page, "Found 3 new jobs.")
+	for _, site := range []*countingCrawler{vnw, cl, nghien} {
+		if site.calls.Load() == 0 {
+			t.Errorf("Check now skipped %s", site.id)
+		}
 	}
 
 	// A failed check reads as words, and the warning offers Try again.

@@ -60,6 +60,7 @@ export const SERVER_TEXTS = [
   N_('braveduck couldn\'t read this post — paste its text under the link'),
   N_('reading Facebook is busy right now — try again in {n} minutes, or paste the post\'s text under the link'),
   N_('paste a job link or description'),
+  N_('paste an individual Nghiên AI job link (nghien.ai/v/...) or run the Nghiên AI crawler'),
   N_('the board is full ({n} jobs) — delete some old ones first'),
 
   // Activity lines with nothing to fill in.

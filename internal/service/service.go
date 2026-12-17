@@ -178,6 +178,9 @@ func (s *Service) AddFromContent(ctx context.Context, content string) (jobs.Job,
 
 	src, canonical, ok := scrape.SupportedLink(link)
 	if !ok {
+		if scrape.SourceFor(link) == "nghienai" {
+			return jobs.Job{}, fmt.Errorf("%w: paste an individual Nghiên AI job link (nghien.ai/v/...) or run the Nghiên AI crawler", ErrInvalid)
+		}
 		return jobs.Job{}, fmt.Errorf("%w: braveduck reads links from %s — for another site, paste the job's text instead",
 			ErrInvalid, scrape.SourceNames())
 	}

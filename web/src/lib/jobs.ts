@@ -193,6 +193,7 @@ export function todayEntries(groups: TodayGroup[], jobs: Job[]): TodayEntry[] {
 const SOURCES: Record<string, string> = {
   vietnamworks: 'VietnamWorks',
   careerlink: 'CareerLink',
+  nghienai: 'Nghiên AI',
   topcv: 'TopCV',
   joboko: 'JobOKO',
   facebook: 'Facebook',

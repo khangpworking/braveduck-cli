@@ -211,7 +211,6 @@ func (s *Service) crawlOnce(ctx context.Context, c crawl.Crawler) (CrawlResult, 
 			if firstErr == nil {
 				firstErr = fmt.Errorf("query %q: %w", q, err)
 			}
-			continue
 		}
 		for _, l := range ls {
 			if seen[l.URL] {
@@ -219,6 +218,11 @@ func (s *Service) crawlOnce(ctx context.Context, c crawl.Crawler) (CrawlResult, 
 			}
 			seen[l.URL] = true
 			res.Found++
+			// KnownSkipper can return just the URL, with nothing left to filter.
+			if l.Title == "" && len(board.find(jobs.Job{URL: l.URL})) > 0 {
+				res.Duplicates++
+				continue
+			}
 			if d := keyword.Filter(keyword.Job{Title: l.Title, Description: l.Description, Company: l.Company}, sets); !d.Keep {
 				res.Filtered++
 				continue
@@ -239,6 +243,9 @@ func (s *Service) crawlOnce(ctx context.Context, c crawl.Crawler) (CrawlResult, 
 				board.add(saved)
 				res.Added++
 			}
+		}
+		if errors.Is(err, crawl.ErrRateLimited) {
+			break
 		}
 	}
 	// Every query failing is a failed run; a partial failure still counts as

@@ -50,13 +50,13 @@ const PRIVACY = [
 
 const FAQ = [
   { q: N_('Is braveduck free?'), a: N_('Yes. It’s open source and runs on your own computer, so there is nothing to pay for.') },
-  { q: N_('Which job sites does it read?'), a: N_('It searches VietnamWorks and CareerLink by itself. Paste a link from TopCV, JobOKO or a Facebook post and it adds that job too, and it can follow public Facebook groups.') },
+  { q: N_('Which job sites does it read?'), a: N_('It searches VietnamWorks, CareerLink and Nghiên AI. You can also paste links from TopCV, JobOKO or Facebook and follow public Facebook groups.') },
   { q: N_('Who grades the jobs?'), a: N_('Jev, a decision model from TypeSafe, by default, or your own AI (Claude Code or any chat). You can turn Jev off in Settings.') },
   { q: N_('Does it apply for me?'), a: N_('No. It opens the posting with your login and CV ready; you check it and press submit yourself.') },
   { q: N_('Can I use it on my phone?'), a: N_('Yes. Open the board from your phone on your home Wi-Fi, or run it on a server for your group.') },
 ]
 
-const SOURCES = ['TopCV', 'VietnamWorks', 'CareerLink', 'JobOKO', N_('Facebook groups')]
+const SOURCES = ['TopCV', 'VietnamWorks', 'CareerLink', 'Nghiên AI', 'JobOKO', N_('Facebook groups')]
 
 function Section({ id, kicker, title, intro, children }: { id: string; kicker: string; title: string; intro?: string; children: React.ReactNode }) {
   return (
@@ -125,7 +125,7 @@ export function Landing() {
                 <span className="text-warning">{t('A few minutes a day.')}</span>
               </h1>
               <p className="mt-6 max-w-xl text-body text-muted-foreground md:text-lg">
-                {t('braveduck gathers job posts from TopCV, VietnamWorks, CareerLink and Facebook groups, grades each one against your CV, and tells you what to do today.')}
+                {t('braveduck gathers job posts from TopCV, VietnamWorks, CareerLink, Nghiên AI and Facebook groups, grades each one against your CV, and tells you what to do today.')}
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
                 <Button asChild size="lg">

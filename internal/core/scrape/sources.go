@@ -24,6 +24,7 @@ var Sources = []Source{
 	{ID: "vietnamworks", Name: "VietnamWorks", Domains: []string{"vietnamworks.com"}, Fetch: true},
 	{ID: "joboko", Name: "JobOKO", Domains: []string{"joboko.com"}, Fetch: true},
 	{ID: "careerlink", Name: "CareerLink", Domains: []string{"careerlink.vn"}, Fetch: true},
+	{ID: "nghienai", Name: "Nghiên AI", Domains: []string{"nghien.ai"}, Fetch: true},
 	{ID: "facebook", Name: "Facebook", Domains: []string{"facebook.com"}},
 }
 
@@ -37,6 +38,8 @@ func SourceNames() string {
 	return strings.Join(names[:last], ", ") + " or " + names[last]
 }
 
+var nghienJobPath = regexp.MustCompile(`^/v/[a-zA-Z0-9-]+/?$`)
+
 // SupportedLink returns the source of an http(s) link and the link in its
 // canonical form (so the same listing pasted twice is caught as a duplicate).
 // ok is false for a link from any other site.
@@ -49,6 +52,12 @@ func SupportedLink(raw string) (src Source, canonical string, ok bool) {
 	for _, s := range Sources {
 		for _, d := range s.Domains {
 			if host == d || strings.HasSuffix(host, "."+d) {
+				if s.ID == "nghienai" {
+					if host != d || u.User != nil || u.Port() != "" || !nghienJobPath.MatchString(u.EscapedPath()) {
+						return Source{}, "", false
+					}
+					u.Path = strings.TrimSuffix(u.Path, "/")
+				}
 				return s, canonicalize(s, u, host), true
 			}
 		}

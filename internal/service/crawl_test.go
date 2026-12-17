@@ -21,10 +21,19 @@ func (f *fakeCrawler) Name() string { return "vietnamworks" }
 
 func (f *fakeCrawler) Search(_ context.Context, q string) ([]crawl.Listing, error) {
 	f.calls.Add(1)
-	if f.err != nil {
-		return nil, f.err
+	return f.byQuery[q], f.err
+}
+
+func TestCrawlRetainsResultsBeforeRateLimit(t *testing.T) {
+	s := newSvc(t)
+	entry := []crawl.Listing{{Title: "Automation", URL: "https://nghien.ai/v/test"}}
+	c := &fakeCrawler{byQuery: map[string][]crawl.Listing{"a": entry, "b": entry}, err: crawl.ErrRateLimited}
+	s.SetCrawlers(c)
+	addTerms(t, s, "search_queries", "a", "b")
+	res, err := s.Crawl(t.Context(), c.Name())
+	if err != nil || res.Added != 1 || c.calls.Load() != 1 {
+		t.Fatalf("crawl = %+v, %v after %d searches", res, err, c.calls.Load())
 	}
-	return f.byQuery[q], nil
 }
 
 func crawlSvc(t *testing.T) (*Service, *fakeCrawler) {
@@ -103,6 +112,7 @@ func TestCrawlFailureIsReported(t *testing.T) {
 	s, fc := crawlSvc(t)
 	ctx := context.Background()
 	addTerms(t, s, "search_queries", "n8n")
+	fc.byQuery = nil
 	fc.err = errors.New("HTTP 403: forbidden")
 	if _, err := s.Crawl(ctx, "vietnamworks"); err == nil {
 		t.Fatal("failure not returned")
@@ -285,5 +295,31 @@ func TestCrawlStatusMarksTasks(t *testing.T) {
 		if !src.Healthy {
 			t.Errorf("%s unhealthy right after a successful run", src.Name)
 		}
+	}
+}
+
+func TestNghienAIScheduleAndIntake(t *testing.T) {
+	s := newSvc(t)
+	ctx := t.Context()
+	sc := schedByName(t, s)["nghienai"]
+	if !sc.Builtin || sc.Name != "Nghiên AI" || sc.EveryMinutes != 120 || sc.Task {
+		t.Fatalf("schedule %+v", sc)
+	}
+	if _, err := s.SetSourceOn(ctx, "nghienai", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Crawl(ctx, "nghienai"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("source disabled: %v", err)
+	}
+	if _, err := s.AddFromContent(ctx, "https://nghien.ai/viec-lam?page=2"); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "nghien.ai/v/") {
+		t.Fatalf("list page: %v", err)
+	}
+	const job = "https://nghien.ai/v/ai-engineer"
+	j, err := s.AddFromContent(ctx, job+"/?utm_source=x#apply")
+	if err != nil || j.URL != job || j.DiscoverySource != "nghienai" || j.Company != "Duck Co" {
+		t.Fatalf("pasted %+v, %v", j, err)
+	}
+	if _, err := s.AddFromContent(ctx, job); !errors.Is(err, ErrDuplicate) {
+		t.Fatalf("duplicate: %v", err)
 	}
 }

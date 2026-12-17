@@ -30,7 +30,7 @@ Usage: braveduck [--db PATH] <command> [args]
 
 Jobs
   add <link> [text...]
-             add a job from a TopCV, VietnamWorks, JobOKO, CareerLink or
+             add a job from a TopCV, VietnamWorks, JobOKO, CareerLink, Nghiên AI or
              Facebook link; text after the link is the post or JD ("-" reads
              it from stdin). Job text on its own works too.
   add --title ...   add a job field by field (--company, --url, --salary, --source, --jd)
@@ -80,7 +80,7 @@ Job-site logins (you log in yourself; braveduck keeps the session, encrypted)
   platforms check <site>   re-check whether a saved login still works
 
 Crawlers (search queries come from: braveduck keywords add search_queries ...)
-  crawl [<source>]                      fetch new jobs now (built-in: vietnamworks, careerlink)
+  crawl [<source>]                      fetch new jobs now (built-in: vietnamworks, careerlink, nghienai)
   crawl-schedule                        how often each source fetches new jobs
   crawl-schedule <source> <2h|30m|off>  change it (built-ins run while the board is up)
   crawl-report <source> --ok            external tools: record a successful run
