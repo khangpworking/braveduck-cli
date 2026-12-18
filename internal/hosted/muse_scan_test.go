@@ -163,8 +163,27 @@ func TestMuseScanStatsOverHTTP(t *testing.T) {
 		}
 		return a
 	}
+	// Keep the live fixture within the current reporting slot on any test date.
+	end := time.Now().In(time.FixedZone("ICT", 7*3600)).Truncate(time.Second)
+	setWindow := func(a obj, to time.Time) {
+		a["window"] = obj{"from": to.Add(-24 * time.Hour).Format(time.RFC3339), "to": to.Format(time.RFC3339)}
+	}
+	// Clock errors are definitive. A client following a generic retry
+	// instruction could otherwise block later scans behind a bad batch.
+	future := load("muse-scan-empty.json")
+	setWindow(future, end.Add(24*time.Hour))
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "submit_facebook_results", Arguments: future})
+	if err != nil || !result.IsError || len(result.Content) == 0 {
+		t.Fatalf("expected clock error, got %+v %v", result, err)
+	}
+	detail, ok := result.Content[0].(*mcp.TextContent)
+	if !ok || !strings.Contains(detail.Text, "clock") || strings.Contains(detail.Text, "retry unchanged") {
+		t.Fatalf("expected actionable clock error, got %+v", result.Content[0])
+	}
+	// The corrected live delivery below reuses the rejected batch ID.
 	// Dry run with scan_stats validates and changes nothing.
 	empty := load("muse-scan-empty.json")
+	setWindow(empty, end)
 	dry := load("muse-scan-empty.json")
 	dry["dry_run"] = true
 	if r := call("submit_facebook_results", dry, false); r["dry_run"] != true || r["committed"] != nil {
@@ -196,6 +215,8 @@ func TestMuseScanStatsOverHTTP(t *testing.T) {
 	call("submit_facebook_results", bad2, true)
 	// The valid part fixture imports once; replay is identical.
 	partArgs := load("muse-scan-part.json")
+	setWindow(partArgs, end)
+	partArgs["posts"].([]any)[0].(obj)["published_at"] = end.Add(-10 * time.Minute).Format(time.RFC3339)
 	r := call("submit_facebook_results", partArgs, false)
 	if r["committed"] != true || r["imported"] != float64(1) {
 		t.Fatalf("part %+v", r)

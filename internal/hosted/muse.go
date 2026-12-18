@@ -197,6 +197,8 @@ func museHandler(svc *service.Service, config bool) http.Handler {
 		switch {
 		case err == nil:
 			return nil, receipt, nil
+		case errors.Is(err, service.ErrMuseFutureWindow):
+			return nil, zero, service.ErrMuseFutureWindow
 		case errors.Is(err, service.ErrMuseConflict), errors.Is(err, service.ErrMuseBlocked):
 			return nil, zero, err
 		case errors.Is(err, store.ErrJobLimit):

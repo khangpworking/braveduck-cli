@@ -29,8 +29,9 @@ const MuseGroup = "1092167969340374"
 const MuseClockSkew = 2 * time.Minute
 
 var (
-	ErrMuseConflict = errors.New("batch_id already used with different content")
-	ErrMuseBlocked  = errors.New("Facebook delivery unavailable: check followed public group, pause state, source and search terms")
+	ErrMuseFutureWindow = fmt.Errorf("%w: scan window is more than %s in the future; check the client clock and resend with a corrected window", ErrInvalid, MuseClockSkew)
+	ErrMuseConflict     = errors.New("batch_id already used with different content")
+	ErrMuseBlocked      = errors.New("Facebook delivery unavailable: check followed public group, pause state, source and search terms")
 )
 
 type MusePostResult struct {
@@ -125,7 +126,7 @@ func (s *Service) DeliverMuseScan(ctx context.Context, in MuseDelivery) (MuseRec
 	receivedAt := s.now().UTC()
 	if windowEnd.After(receivedAt.Add(MuseClockSkew)) ||
 		in.WindowFrom.After(receivedAt.Add(MuseClockSkew)) {
-		return zero, fmt.Errorf("%w: scan window is more than %s in the future; check the client clock and resend with a corrected window", ErrInvalid, MuseClockSkew)
+		return zero, ErrMuseFutureWindow
 	}
 
 	if !s.museConfigured() && group != MuseGroup {
