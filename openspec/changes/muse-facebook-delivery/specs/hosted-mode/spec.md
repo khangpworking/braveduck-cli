@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: R-HST03 Cloudflare Access login
-With `--access-team` (an HTTPS team address) and `--access-aud`, braveduck SHALL check the token Cloudflare Access signed on each board request (team keys, issuer, audience, expiry) and take the user from its email, lower-cased. A board request without a valid token MUST get 401 even from the same machine. The board's log-out link SHALL default to Access's own log-out page. The dedicated machine endpoints have separate credentials under R-HST06, R-HST11 and R-HST13. Only R-HST13 may authorize a Muse submission to the owner board without a browser session.
+With `--access-team` (an HTTPS team address) and `--access-aud`, braveduck SHALL verify each board request's Cloudflare Access token (team keys, issuer, audience, expiry) and take the lower-cased email as the user. A board request without a valid token MUST get 401, even from the same machine. Log-out SHALL default to Access's page. Machine endpoints use separate credentials (R-HST06, R-HST11, R-HST13); only R-HST13 may authorize a Muse submission to the owner board without a browser session.
 
 #### Scenario: Local request without Access
 - **WHEN** someone on the computer itself requests `/` without an Access token

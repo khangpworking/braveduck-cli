@@ -399,6 +399,7 @@ func TestMuseRelevanceOutcomesAndFilterChange(t *testing.T) {
 	sales := musePost(9, "Tuyển thiết kế, không sales, tại Huế")
 	d2 := part("scan_rel2", "rel2_p1", 1, 1, 4, 1, 0, []GroupPost{sales})
 	d2.WindowFrom, d2.WindowTo = scanTo.Add(-18*time.Hour), scanTo.Add(6*time.Hour)
+	s.now = func() time.Time { return scanTo.Add(6*time.Hour + time.Minute) }
 	r2, err := s.DeliverMuseScan(ctx, d2)
 	if err != nil || r2.Results[0].Status != "filtered" || r2.Results[0].MarkSeen {
 		t.Fatalf("filtered first: %+v %v", r2, err)
@@ -411,6 +412,7 @@ func TestMuseRelevanceOutcomesAndFilterChange(t *testing.T) {
 	}
 	d3 := part("scan_rel3", "rel3_p1", 1, 1, 4, 1, 0, []GroupPost{sales})
 	d3.WindowFrom, d3.WindowTo = scanTo.Add(-12*time.Hour), scanTo.Add(12*time.Hour)
+	s.now = func() time.Time { return scanTo.Add(12*time.Hour + time.Minute) }
 	r3, err := s.DeliverMuseScan(ctx, d3)
 	if err != nil || r3.Results[0].Status != "imported" || !r3.Results[0].MarkSeen {
 		t.Fatalf("after filter change: %+v %v", r3, err)
@@ -459,6 +461,7 @@ func TestMuseScanEligibilityReEnforced(t *testing.T) {
 	s.FollowGroup(ctx, "https://facebook.com/groups/"+MuseGroup+"/")
 	s.SetGroupStatus(ctx, MuseGroup, "G", FBPublic, "")
 	s.SetHosted(HostedInfo{Owner: true, MuseConfig: true})
+	s.now = func() time.Time { return scanTo.Add(time.Minute) } // injected clock, as configuredMuse sets
 	blocked("empty terms", s, part("scan_elig", "elig_p1", 1, 1, 1, 1, 0, scanPosts(1, 1)))
 	// Same IDs on two boards import independently.
 	a, da := mk()
@@ -607,6 +610,7 @@ func TestMuseIncrementalModeDecisions(t *testing.T) {
 		}
 		d := part("scan_next", "next_p1", 1, 1, 0, 0, 0, nil)
 		d.WindowFrom, d.WindowTo = scanTo.Add(-18*time.Hour), scanTo.Add(6*time.Hour)
+		s2.now = func() time.Time { return scanTo.Add(6*time.Hour + time.Minute) }
 		d.Stats.Mode, d.Stats.ScanFrom = "incremental", &tc.scanFrom
 		if _, err := s2.DeliverMuseScan(ctx, d); err != nil {
 			t.Fatal(err)

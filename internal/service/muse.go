@@ -16,6 +16,18 @@ import (
 
 const MuseGroup = "1092167969340374"
 
+// MuseClockSkew is how far ahead of the server clock a new live
+// submission's window may end before it is rejected as future-dated. It
+// matches the two-minute allowance in the shared scan schedule and only
+// absorbs a slightly fast client clock: within the tolerance the scan is
+// ordered and credited as ending no later than the server time it first
+// arrived (see mergeMuseScan), so allowed skew can never outrank a later
+// real outcome or claim future coverage. There is no matching maximum
+// age: a delayed report or retry is accepted however old its window is,
+// and an identical retry of a committed batch replays its original
+// receipt before this check runs, whatever either clock now says.
+const MuseClockSkew = 2 * time.Minute
+
 var (
 	ErrMuseConflict = errors.New("batch_id already used with different content")
 	ErrMuseBlocked  = errors.New("Facebook delivery unavailable: check followed public group, pause state, source and search terms")
@@ -105,6 +117,16 @@ func (s *Service) DeliverMuseScan(ctx context.Context, in MuseDelivery) (MuseRec
 	} else if ok {
 		return replayMuse(raw, digest)
 	}
+	// New live submissions are judged against the trusted server clock
+	// after the committed-receipt lookup above (so identical retries
+	// always replay) and before eligibility, lead checks or any write:
+	// a materially future window is rejected atomically, leaving no
+	// receipt, jobs, cursors, summary or part state behind.
+	receivedAt := s.now().UTC()
+	if windowEnd.After(receivedAt.Add(MuseClockSkew)) ||
+		in.WindowFrom.After(receivedAt.Add(MuseClockSkew)) {
+		return zero, fmt.Errorf("%w: scan window is more than %s in the future; check the client clock and resend with a corrected window", ErrInvalid, MuseClockSkew)
+	}
 
 	if !s.museConfigured() && group != MuseGroup {
 		return zero, ErrMuseBlocked
@@ -132,7 +154,20 @@ func (s *Service) DeliverMuseScan(ctx context.Context, in MuseDelivery) (MuseRec
 		if minutes == 0 {
 			return zero, ErrMuseBlocked
 		}
-		d.ScanEnd = windowEnd
+		// The attempt cursor records the effective end, never a future
+		// window end accepted within the skew tolerance. For a later
+		// part of a reported scan that is the first part's arrival.
+		d.ScanEnd = effectiveScanEnd(windowEnd, receivedAt)
+		if in.Stats != nil {
+			if raw, ok, err := s.st.Setting(ctx, museScanPrefix+group+"."+in.Stats.ScanID); err == nil && ok {
+				var rec struct {
+					FirstSeenAt time.Time `json:"first_seen_at"`
+				}
+				if json.Unmarshal([]byte(raw), &rec) == nil && !rec.FirstSeenAt.IsZero() {
+					d.ScanEnd = effectiveScanEnd(windowEnd, rec.FirstSeenAt)
+				}
+			}
+		}
 	}
 	receipt := MuseReceipt{BatchID: id, Complete: complete, Validated: len(posts), MarkSeen: len(posts) > 0, Committed: true}
 	var postIDs []string
@@ -202,7 +237,7 @@ func (s *Service) DeliverMuseScan(ctx context.Context, in MuseDelivery) (MuseRec
 			return true
 		}
 	}
-	d.Now = s.now().UTC()
+	d.Now = receivedAt
 	record := museRecord{GroupID: group, Digest: digest, ReceivedAt: d.Now, FailureCategory: failureCategoryOf(in), Receipt: receipt,
 		WindowFrom: in.WindowFrom, WindowTo: in.WindowTo, Stats: in.Stats}
 	if in.Stats != nil {

@@ -34,11 +34,15 @@ import (
 //     coverage is unknown and a full scan is requested first.
 //
 // Health ordering is one rule for both formats: a delivery is the current
-// outcome only if its (window end, scan_id, batch_id) tuple is at least the
-// stored outcome's, where a legacy delivery has an empty scan_id and a
-// reported scan an empty batch_id. Equal window ends therefore resolve
-// deterministically (a reported scan beats a legacy one, then the larger
-// ID wins) regardless of arrival order. Older deliveries still commit
+// outcome only if its (effective end, scan_id, batch_id) tuple is at least
+// the stored outcome's, where a legacy delivery has an empty scan_id and a
+// reported scan an empty batch_id. The effective end is the window end
+// clamped to the server time the delivery (or the scan's first part) first
+// arrived, so a window accepted within the MuseClockSkew tolerance never
+// orders, covers or succeeds in the future, and at an equal effective end
+// a skewed outcome loses to a real one. Equal effective ends otherwise
+// resolve deterministically (a reported scan beats a legacy one, then the
+// larger ID wins) regardless of arrival order. Older deliveries still commit
 // their receipt and eligible posts, and a completing older scan may still
 // advance the monotonic coverage cursor, but they never rewind the newer
 // outcome, streak, pending fields or filter metadata. The one conservative
@@ -244,9 +248,12 @@ type museGroupSummary struct {
 	FailureCategory     string     `json:"failure_category,omitempty"`
 	FailureReason       string     `json:"failure_reason,omitempty"` // legacy raw text; classified and cleared on read, never emitted
 	// Outcome* is the ordering key of the delivery the summary describes.
-	OutcomeEnd      *time.Time `json:"outcome_end,omitempty"`
-	OutcomeScanID   string     `json:"outcome_scan_id,omitempty"`
-	OutcomeBatchID  string     `json:"outcome_batch_id,omitempty"`
+	OutcomeEnd     *time.Time `json:"outcome_end,omitempty"`
+	OutcomeScanID  string     `json:"outcome_scan_id,omitempty"`
+	OutcomeBatchID string     `json:"outcome_batch_id,omitempty"`
+	// OutcomeSkewed marks an outcome whose window ended after it first
+	// arrived (accepted within MuseClockSkew); it loses equal-end ties.
+	OutcomeSkewed   bool       `json:"outcome_skewed,omitempty"`
 	ScanID          string     `json:"scan_id,omitempty"`
 	Mode            string     `json:"mode,omitempty"`
 	ScanFrom        *time.Time `json:"scan_from,omitempty"`
@@ -362,14 +369,18 @@ func normalizeSummary(sum *museGroupSummary) {
 
 // outcomeKey orders deliveries for health purposes; see the file header.
 type outcomeKey struct {
-	end   time.Time
-	scan  string
-	batch string
+	end    time.Time
+	skewed bool
+	scan   string
+	batch  string
 }
 
 func (k outcomeKey) before(o outcomeKey) bool {
 	if !k.end.Equal(o.end) {
 		return k.end.Before(o.end)
+	}
+	if k.skewed != o.skewed {
+		return k.skewed // a skewed outcome never outranks a real one
 	}
 	if k.scan != o.scan {
 		return k.scan < o.scan
@@ -377,11 +388,22 @@ func (k outcomeKey) before(o outcomeKey) bool {
 	return k.batch < o.batch
 }
 
-func deliveryOutcomeKey(d MuseDelivery, now time.Time) outcomeKey {
-	k := outcomeKey{end: d.WindowTo}
-	if k.end.IsZero() {
-		k.end = now
+// effectiveScanEnd is the latest instant a scan may order, cover or
+// succeed at: its window end, but never after the server time it first
+// arrived. A normal or delayed scan keeps its window end; one accepted
+// within the clock-skew tolerance is credited only up to its arrival, so
+// the next real outcome (or the next incremental scan's overlap) still
+// sees everything after that instant.
+func effectiveScanEnd(windowTo, firstArrived time.Time) time.Time {
+	if windowTo.IsZero() || windowTo.After(firstArrived) {
+		return firstArrived
 	}
+	return windowTo
+}
+
+func deliveryOutcomeKey(d MuseDelivery, arrived time.Time) outcomeKey {
+	k := outcomeKey{end: effectiveScanEnd(d.WindowTo, arrived),
+		skewed: !d.WindowTo.IsZero() && d.WindowTo.After(arrived)}
 	if d.Stats != nil {
 		k.scan = d.Stats.ScanID
 	} else {
@@ -402,7 +424,7 @@ func deliveryOutcomeKey(d MuseDelivery, now time.Time) outcomeKey {
 // are never re-judged, so a multipart delivery started while the switch was
 // on can finish during a rollback; identical committed retries replay their
 // receipt before any of this runs.
-func incrementalInvalidCategory(get func(string) (string, bool, error), d MuseDelivery, sum museGroupSummary, filtersHash string, incremental bool) (string, error) {
+func incrementalInvalidCategory(get func(string) (string, bool, error), d MuseDelivery, sum museGroupSummary, filtersHash string, incremental bool, now time.Time) (string, error) {
 	if !incremental {
 		return failIncrementalDisabled, nil
 	}
@@ -428,7 +450,7 @@ func incrementalInvalidCategory(get func(string) (string, bool, error), d MuseDe
 		return failCoverageGap, nil // another scan is still arriving
 	case coverage.IsZero() || coverage.Before(d.WindowFrom):
 		return failCoverageGap, nil // unproven coverage, or a gap beyond the lookback
-	case lastFull.IsZero() || lastFull.In(ict).Format("2006-01-02") != d.WindowTo.In(ict).Format("2006-01-02"):
+	case lastFull.IsZero() || lastFull.In(ict).Format("2006-01-02") != effectiveScanEnd(d.WindowTo, now).In(ict).Format("2006-01-02"):
 		return failCoverageGap, nil // today's full reconciliation has not run
 	case d.Stats.ScanFrom == nil || d.Stats.ScanFrom.After(required):
 		return failCoverageGap, nil // gap or shortened overlap
@@ -456,22 +478,29 @@ func mergeMuseScan(d MuseDelivery, receipt MuseReceipt, postIDs []string, filter
 		normalizeSummary(&sum)
 		sum.Group = d.Group
 		// One ordering rule for both formats (see the file header): only a
-		// current delivery may replace the summary outcome.
+		// current delivery may replace the summary outcome. For a reported
+		// scan this key is provisional until the scan record below gives
+		// the first part's arrival; it is then recomputed and the header
+		// reapplied, so a late part cannot gain precedence from the
+		// passage of time.
+		prevOutcomeEnd, prevOutcomeScan := sum.OutcomeEnd, sum.OutcomeScanID
+		prevOutcomeBatch, prevOutcomeSkewed := sum.OutcomeBatchID, sum.OutcomeSkewed
+		prevAttemptEnd := sum.LastAttemptEnd
 		key := deliveryOutcomeKey(d, now)
-		current := sum.OutcomeEnd == nil ||
-			!key.before(outcomeKey{end: *sum.OutcomeEnd, scan: sum.OutcomeScanID, batch: sum.OutcomeBatchID})
+		current := prevOutcomeEnd == nil ||
+			!key.before(outcomeKey{end: *prevOutcomeEnd, skewed: prevOutcomeSkewed, scan: prevOutcomeScan, batch: prevOutcomeBatch})
 		sum.HasReport = true
 		if sum.LastAttemptAt == nil || now.After(*sum.LastAttemptAt) {
 			t := now
 			sum.LastAttemptAt = &t
 		}
-		if !d.WindowTo.IsZero() && (sum.LastAttemptEnd == nil || d.WindowTo.After(*sum.LastAttemptEnd)) {
-			t := d.WindowTo
+		if !d.WindowTo.IsZero() && (sum.LastAttemptEnd == nil || key.end.After(*sum.LastAttemptEnd)) {
+			t := key.end
 			sum.LastAttemptEnd = &t
 		}
 		if current {
 			end := key.end
-			sum.OutcomeEnd, sum.OutcomeScanID, sum.OutcomeBatchID = &end, key.scan, key.batch
+			sum.OutcomeEnd, sum.OutcomeScanID, sum.OutcomeBatchID, sum.OutcomeSkewed = &end, key.scan, key.batch, key.skewed
 		}
 
 		if d.Stats == nil {
@@ -500,8 +529,8 @@ func mergeMuseScan(d MuseDelivery, receipt MuseReceipt, postIDs []string, filter
 				if d.Complete {
 					sum.ConsecutiveFailures = 0
 					sum.FailureCategory = ""
-					if !d.WindowTo.IsZero() && (sum.LastSuccessEnd == nil || d.WindowTo.After(*sum.LastSuccessEnd)) {
-						t := d.WindowTo
+					if !d.WindowTo.IsZero() && (sum.LastSuccessEnd == nil || key.end.After(*sum.LastSuccessEnd)) {
+						t := key.end
 						sum.LastSuccessEnd = &t
 					}
 				} else {
@@ -553,12 +582,29 @@ func mergeMuseScan(d MuseDelivery, receipt MuseReceipt, postIDs []string, filter
 				FiltersHash: filtersHash,
 			}
 			if st.Mode == "incremental" {
-				invalid, err := incrementalInvalidCategory(get, d, sum, filtersHash, incremental)
+				invalid, err := incrementalInvalidCategory(get, d, sum, filtersHash, incremental, now)
 				if err != nil {
 					return nil, err
 				}
 				rec.InvalidCategory = invalid
 			}
+		}
+		// The scan's effective end is fixed by its first part's arrival,
+		// not by this part's: recompute the outcome key and reapply the
+		// summary header from the stored outcome.
+		key = deliveryOutcomeKey(d, rec.FirstSeenAt)
+		current = prevOutcomeEnd == nil ||
+			!key.before(outcomeKey{end: *prevOutcomeEnd, skewed: prevOutcomeSkewed, scan: prevOutcomeScan, batch: prevOutcomeBatch})
+		sum.OutcomeEnd, sum.OutcomeScanID = prevOutcomeEnd, prevOutcomeScan
+		sum.OutcomeBatchID, sum.OutcomeSkewed = prevOutcomeBatch, prevOutcomeSkewed
+		sum.LastAttemptEnd = prevAttemptEnd
+		if !d.WindowTo.IsZero() && (sum.LastAttemptEnd == nil || key.end.After(*sum.LastAttemptEnd)) {
+			t := key.end
+			sum.LastAttemptEnd = &t
+		}
+		if current {
+			end := key.end
+			sum.OutcomeEnd, sum.OutcomeScanID, sum.OutcomeBatchID, sum.OutcomeSkewed = &end, key.scan, key.batch, key.skewed
 		}
 		part := museScanPart{BatchID: d.BatchID, PostIDs: postIDs, Submitted: len(d.Posts), Imported: receipt.Imported}
 		for _, r := range receipt.Results {
@@ -608,7 +654,12 @@ func mergeMuseScan(d MuseDelivery, receipt MuseReceipt, postIDs []string, filter
 		earned := d.Complete && rec.InvalidCategory == "" && !rec.FilterDrift
 
 		if current {
-			sum.ScanID, sum.Mode, sum.ScanFrom = st.ScanID, st.Mode, st.ScanFrom
+			sum.ScanID, sum.Mode = st.ScanID, st.Mode
+			sum.ScanFrom = st.ScanFrom
+			if sum.ScanFrom != nil && sum.ScanFrom.After(key.end) {
+				from := key.end // never display a future scan range
+				sum.ScanFrom = &from
+			}
 			sum.Discovered = intPtr(st.Discovered)
 			sum.Recruitment = intPtr(st.Recruitment)
 			sum.AlreadySeen = intPtr(st.AlreadySeen)
@@ -641,17 +692,17 @@ func mergeMuseScan(d MuseDelivery, receipt MuseReceipt, postIDs []string, filter
 				if err != nil {
 					return nil, err
 				}
-				if d.WindowTo.After(prevCoverage) {
+				if key.end.After(prevCoverage) {
 					rec.Covered = true
-					out[museCoverageKey+d.Group] = d.WindowTo.UTC().Format(time.RFC3339)
+					out[museCoverageKey+d.Group] = key.end.UTC().Format(time.RFC3339)
 				}
 				if st.Mode == "full" {
 					prevFull, err := getTimeSetting(get, museLastFullKey+d.Group)
 					if err != nil {
 						return nil, err
 					}
-					if d.WindowTo.After(prevFull) {
-						out[museLastFullKey+d.Group] = d.WindowTo.UTC().Format(time.RFC3339)
+					if key.end.After(prevFull) {
+						out[museLastFullKey+d.Group] = key.end.UTC().Format(time.RFC3339)
 					}
 				}
 			}
@@ -660,8 +711,8 @@ func mergeMuseScan(d MuseDelivery, receipt MuseReceipt, postIDs []string, filter
 				case earned:
 					sum.ConsecutiveFailures = 0
 					sum.FailureCategory = ""
-					if sum.LastSuccessEnd == nil || d.WindowTo.After(*sum.LastSuccessEnd) {
-						t := d.WindowTo
+					if sum.LastSuccessEnd == nil || key.end.After(*sum.LastSuccessEnd) {
+						t := key.end
 						sum.LastSuccessEnd = &t
 					}
 					if st.Mode == "full" {

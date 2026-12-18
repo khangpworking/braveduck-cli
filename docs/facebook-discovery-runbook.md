@@ -96,10 +96,22 @@ Rules the server enforces:
   scheduled slot (attempt cursor) without advancing coverage. Legacy
   deliveries without `scan_stats` never advance coverage: coverage is
   unknown and a full scan is requested first.
+- Clock discipline: a new live submission is judged against the server
+  clock after the committed-receipt lookup and before any write. A window
+  ending more than **2 minutes** in the future is rejected atomically
+  (no receipt, jobs, cursors, summary or part state; the batch_id stays
+  usable with a corrected window). Within that tolerance the scan is
+  ordered and credited only up to the server time it first arrived, so
+  allowed skew never claims future coverage/success or outranks a later
+  real outcome. There is no maximum age: delayed reports commit, and an
+  identical retry of a committed batch always replays its original
+  receipt, whatever either clock now says.
 - Health ordering is one rule for both formats: the current outcome is
-  the delivery with the greatest `(window end, scan_id, batch_id)` tuple
-  (legacy deliveries have an empty `scan_id`, reported scans an empty
-  `batch_id`), so equal window ends resolve deterministically regardless
+  the delivery with the greatest `(effective end, scan_id, batch_id)`
+  tuple (legacy deliveries have an empty `scan_id`, reported scans an
+  empty `batch_id`), where the effective end is the window end clamped
+  to first arrival (above) and a skewed outcome loses an equal-end tie,
+  so equal effective ends resolve deterministically regardless
   of arrival order. An older delivery still commits its receipt and
   eligible posts, and a completing older scan may fill the monotonic
   coverage cursor, but it never rewinds the newer outcome, streak,
