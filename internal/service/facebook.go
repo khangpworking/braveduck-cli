@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -84,6 +85,18 @@ func (s *Service) PauseGroup(ctx context.Context, key string, paused bool) (FBGr
 	if err != nil {
 		return FBGroup{}, err
 	}
+	if updated && !paused && s.museConfigured() {
+		// Reactivation forces the next scan to be a full one.
+		if raw, ok, err := s.st.Setting(ctx, museSummaryPrefix+key); err == nil && ok {
+			var sum museGroupSummary
+			if json.Unmarshal([]byte(raw), &sum) == nil && !sum.ForceFull {
+				sum.ForceFull = true
+				if b, err := json.Marshal(sum); err == nil {
+					_ = s.st.SetSetting(ctx, museSummaryPrefix+key, string(b))
+				}
+			}
+		}
+	}
 	if !updated {
 		return FBGroup{}, fmt.Errorf("%w: not following that group", ErrNotFound)
 	}
@@ -91,8 +104,37 @@ func (s *Service) PauseGroup(ctx context.Context, key string, paused bool) (FBGr
 	return g, err
 }
 
-// FBGroups lists the followed groups.
-func (s *Service) FBGroups(ctx context.Context) ([]FBGroup, error) { return s.st.FBGroups(ctx) }
+// FBGroups lists the followed groups. On the configured owner's board each
+// group also carries its Muse scan status; other boards (and the legacy
+// scanner paths) see the plain list, with no Muse health coupled in.
+func (s *Service) FBGroups(ctx context.Context) ([]FBGroup, error) {
+	groups, err := s.st.FBGroups(ctx)
+	if err != nil || !s.museConfigured() {
+		return groups, err
+	}
+	minutes, err := s.museMinutes(ctx)
+	if err != nil {
+		return groups, nil // status is best-effort; the list itself must load
+	}
+	_, sourceOn, err := s.museSource(ctx)
+	if err != nil {
+		return groups, nil
+	}
+	sets, err := s.st.AllKeywords(ctx)
+	if err != nil {
+		return groups, nil
+	}
+	enabled := sourceOn && minutes > 0 && len(facebookTerms(sets)) > 0
+	now := s.now()
+	for i := range groups {
+		state, err := s.museState(ctx, groups[i].Key, MuseGroup)
+		if err != nil {
+			continue
+		}
+		groups[i].Muse = museStatusFor(groups[i], state, now, minutes, enabled && groups[i].Visibility == FBPublic)
+	}
+	return groups, nil
+}
 
 // UnfollowGroup stops following a group (its jobs stay on the board).
 func (s *Service) UnfollowGroup(ctx context.Context, key string) error {

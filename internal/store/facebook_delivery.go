@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"sort"
 	"time"
 
 	"github.com/khangpworking/braveduck-cli/internal/core/jobs"
@@ -25,6 +27,11 @@ type FBDelivery struct {
 	Now           time.Time
 	ReceiptKey    string
 	Receipt       string
+	// Merge, when set, runs inside the delivery transaction after the
+	// receipt is reserved: get reads settings as the transaction sees
+	// them and the returned settings are written in the same transaction.
+	// An error rolls the whole delivery back (jobs, receipt and state).
+	Merge func(get func(key string) (string, bool, error)) (map[string]string, error)
 }
 
 // CommitFBDelivery stores the jobs and receipt together. Reserving the receipt
@@ -127,6 +134,34 @@ func (s *Store) CommitFBDelivery(ctx context.Context, d FBDelivery, checkDuplica
 	for _, j := range d.Jobs {
 		if _, err := insertJob(ctx, tx, j, d.Now, d.Limit); err != nil {
 			return "", err
+		}
+	}
+	if d.Merge != nil {
+		get := func(key string) (string, bool, error) {
+			var v string
+			err := tx.QueryRowContext(ctx, "SELECT value FROM settings WHERE key=?", key).Scan(&v)
+			if err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					return "", false, nil
+				}
+				return "", false, err
+			}
+			return v, true, nil
+		}
+		settings, err := d.Merge(get)
+		if err != nil {
+			return "", err
+		}
+		keys := make([]string, 0, len(settings))
+		for k := range settings {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO settings(key,value) VALUES(?,?)
+          ON CONFLICT(key) DO UPDATE SET value=excluded.value`, k, settings[k]); err != nil {
+				return "", err
+			}
 		}
 	}
 	return "", tx.Commit()

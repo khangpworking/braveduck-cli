@@ -4,6 +4,7 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -508,6 +509,60 @@ func TestAppExportNotifyLanguage(t *testing.T) {
 	tap(openSettings(page, "Settings"), "button", "^Language")
 	tap(page, "[role=dialog] button", "^Tiếng Việt$")
 	page.MustElementR("nav button", "^Cài đặt$")
+}
+
+// The owner's Facebook group list shows what the last Muse scan did
+// (state, funnel, next due), in English and Vietnamese, at phone width.
+func TestAppFacebookMuseStatus(t *testing.T) {
+	ctx := context.Background()
+	setup := func(svc *service.Service) {
+		svc.SetHosted(service.HostedInfo{User: "owner", Owner: true, MuseConfig: true})
+		g, _, err := svc.FollowGroup(ctx, "https://www.facebook.com/groups/123456789/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc.SetGroupStatus(ctx, g.Key, "Synthetic Group", service.FBPublic, "")
+		svc.SetLeadCheck(ctx, "facebook", false)
+		svc.SetKeywords(ctx, keyword.Sets{"search_queries": {"developer"}})
+		to := time.Now().Truncate(time.Hour)
+		_, err = svc.DeliverMuseScan(ctx, service.MuseDelivery{
+			Group: g.Key, WindowFrom: to.Add(-24 * time.Hour), WindowTo: to,
+			BatchID: "browser_quiet_01", Digest: sha256.Sum256([]byte("browser")), Complete: true,
+			Stats: &service.MuseScanStats{ScanID: "browser_scan_01", BatchIndex: 1, BatchCount: 1,
+				Mode: "full", Discovered: 12, Recruitment: 10, AlreadySeen: 10},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	page, _ := settingsApp(t, appJobs(), 375, setup)
+	d := openWin(t, page, "^Facebook groups$", "Facebook groups you follow")
+	row := d.MustElement(`[data-group="123456789"]`)
+	waitText(t, row, "Muse scan: completed — all recruitment posts already seen")
+	waitText(t, row, "Found 12 → recruitment 10 → already seen 10 → submitted 0 → imported 0 / duplicate 0 / filtered 0")
+	waitText(t, row, "Next due:")
+	if wide := page.MustEval(`() => document.documentElement.scrollWidth`).Int(); wide > 375 {
+		t.Errorf("page is %dpx wide on a 375px phone", wide)
+	}
+	closeWin(page)
+
+	t.Setenv("BRAVEDUCK_LANG", "vi")
+	page, _ = settingsApp(t, appJobs(), 375, setup)
+	tap(openSettings(page, "Cài đặt"), "button", "^Nhóm Facebook$")
+	d = winTitled(page, "Nhóm Facebook bạn theo dõi")
+	row = d.MustElement(`[data-group="123456789"]`)
+	waitText(t, row, "Quét Muse: hoàn tất — mọi bài tuyển dụng đều đã xem")
+	waitText(t, row, "Tìm thấy 12 → tuyển dụng 10 → đã xem 10")
+	if wide := page.MustEval(`() => document.documentElement.scrollWidth`).Int(); wide > 375 {
+		t.Errorf("page is %dpx wide on a 375px phone (vi)", wide)
+	}
+	closeWin(page)
+
+	// Desktop width, English again.
+	t.Setenv("BRAVEDUCK_LANG", "en")
+	page, _ = settingsApp(t, appJobs(), 1280, setup)
+	d = openWin(t, page, "^Facebook groups$", "Facebook groups you follow")
+	waitText(t, d.MustElement(`[data-group="123456789"]`), "Muse scan: completed — all recruitment posts already seen")
 }
 
 // A scanner that stopped shows on the board itself, not only in Settings.

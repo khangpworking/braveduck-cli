@@ -15,6 +15,34 @@ type FBGroup struct {
 	AddedAt    string `json:"added_at"`
 	CheckedAt  string `json:"checked_at"`
 	Paused     bool   `json:"paused"` // the user turned it off: not scanned, its posts not taken
+	// Muse is the owner-only scan status, filled by the service when the
+	// Muse connector is configured for this board; absent otherwise.
+	Muse *MuseGroupStatus `json:"muse,omitempty"`
+}
+
+// MuseGroupStatus is what the last Muse scan of a group did, as the board
+// shows it. Funnel counts are pointers: nil means unavailable (for example
+// only legacy heartbeats have reported), never zero-by-default.
+type MuseGroupStatus struct {
+	State               string `json:"state" tstype:"'never_reported' | 'disabled' | 'paused' | 'pending' | 'overdue' | 'incomplete' | 'completed_no_recruitment' | 'all_seen' | 'all_filtered' | 'all_duplicate' | 'imported' | 'completed'"`
+	LastSuccessAt       string `json:"last_success_at,omitempty"` // window end of the last complete scan
+	LastAttemptAt       string `json:"last_attempt_at,omitempty"`
+	NextDueAt           string `json:"next_due_at,omitempty"`
+	CoverageEnd         string `json:"coverage_end,omitempty"`
+	Mode                string `json:"mode,omitempty" tstype:"'full' | 'incremental' | ''"`
+	ScanFrom            string `json:"scan_from,omitempty"`
+	NewJobs             int    `json:"new_jobs"`
+	Discovered          *int   `json:"discovered,omitempty"`
+	Recruitment         *int   `json:"recruitment,omitempty"`
+	AlreadySeen         *int   `json:"already_seen,omitempty"`
+	Submitted           int    `json:"submitted"`
+	Imported            int    `json:"imported"`
+	Duplicate           int    `json:"duplicate"`
+	Filtered            int    `json:"filtered"`
+	FailureReason       string `json:"failure_reason,omitempty"`
+	ConsecutiveFailures int    `json:"consecutive_failures"`
+	PendingReceived     int    `json:"pending_received,omitempty"`
+	PendingTotal        int    `json:"pending_total,omitempty"`
 }
 
 // AddFBGroup follows a group; added is false if it was followed already.

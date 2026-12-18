@@ -6,10 +6,77 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Q, S, type FBGroup } from '@/lib/settings'
 import { N_ } from '@/lib/n'
+import { locale } from '@/lib/i18n'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 import { Body, CloseButton, Footer, Loading, Problem, Win, useErr, useFresh, type WinProps } from './parts'
+
+type MuseStatus = NonNullable<FBGroup['muse']>
+
+const MUSE_STATE: Record<MuseStatus['state'], [string, string]> = {
+  never_reported: [N_('Muse scan: not reported yet'), 'text-muted-foreground'],
+  disabled: [N_('Muse scan: off'), 'text-muted-foreground'],
+  paused: [N_('Muse scan: paused'), 'text-muted-foreground'],
+  pending: [N_('Muse scan: delivery still arriving'), 'text-warning'],
+  overdue: [N_('Muse scan: report overdue'), 'text-danger'],
+  incomplete: [N_('Muse scan: last scan incomplete'), 'text-warning'],
+  completed_no_recruitment: [N_('Muse scan: completed — no recruitment posts'), 'text-success'],
+  all_seen: [N_('Muse scan: completed — all recruitment posts already seen'), 'text-success'],
+  all_filtered: [N_('Muse scan: completed — everything submitted was filtered'), 'text-success'],
+  all_duplicate: [N_('Muse scan: completed — everything submitted was already on your board'), 'text-success'],
+  imported: [N_('Muse scan: completed'), 'text-success'],
+  completed: [N_('Muse scan: completed'), 'text-success'],
+}
+
+const when = (iso?: string) =>
+  iso ? new Date(iso).toLocaleString(locale(), { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''
+
+/** What the last Muse scan of this group did; owner boards only. */
+function MuseScanStatus({ m }: { m: MuseStatus }) {
+  const { t } = useTranslation()
+  const [label, tone] = MUSE_STATE[m.state]
+  return (
+    <span className="block text-small" data-muse-state={m.state}>
+      <span className={tone}>{t(label)}</span>
+      {m.state === 'pending' || (m.state === 'overdue' && m.pending_total) ? (
+        <span className="text-muted-foreground">
+          {' '}
+          {t('({received}/{total} parts received)', { received: m.pending_received ?? 0, total: m.pending_total ?? 0 })}
+        </span>
+      ) : null}
+      <span className="block text-muted-foreground">
+        {m.last_success_at
+          ? t('Last successful scan: {time}.', { time: when(m.last_success_at) })
+          : t('No successful scan yet.')}
+        {m.next_due_at ? ' ' + t('Next due: {time}.', { time: when(m.next_due_at) }) : ''}
+        {' '}
+        {m.new_jobs === 1 ? t('1 new job from the last scan.') : t('{n} new jobs from the last scan.', { n: m.new_jobs })}
+      </span>
+      {m.discovered !== undefined ? (
+        <span className="block text-muted-foreground">
+          {t('Found {discovered} → recruitment {recruitment} → already seen {seen} → submitted {submitted} → imported {imported} / duplicate {duplicate} / filtered {filtered}', {
+            discovered: m.discovered,
+            recruitment: m.recruitment ?? 0,
+            seen: m.already_seen ?? 0,
+            submitted: m.submitted,
+            imported: m.imported,
+            duplicate: m.duplicate,
+            filtered: m.filtered,
+          })}
+          {m.mode === 'incremental' ? ' ' + t('(incremental counts cover the scanned range from {time})', { time: when(m.scan_from) }) : ''}
+        </span>
+      ) : m.last_attempt_at ? (
+        <span className="block text-muted-foreground">{t('Scan counts are unavailable for earlier reports.')}</span>
+      ) : null}
+      {m.consecutive_failures > 0 ? (
+        <span className="block text-warning">
+          {t('Failure: {reason} ({n} in a row)', { reason: m.failure_reason || t('incomplete scan'), n: m.consecutive_failures })}
+        </span>
+      ) : null}
+    </span>
+  )
+}
 
 const VISIBILITY: Record<FBGroup['visibility'], [string, string]> = {
   checking: [N_("Checking whether it's public…"), 'text-muted-foreground'],
@@ -83,6 +150,7 @@ function FacebookBody() {
                     {g.note ? ` — ${g.note}` : ''}
                   </span>
                 )}
+                {g.muse ? <MuseScanStatus m={g.muse} /> : null}
               </span>
               <Button variant="outline" className="h-11 shrink-0" disabled={unfollow.isPending} onClick={() => unfollow.mutate(g.key)}>
                 {t('Unfollow')}

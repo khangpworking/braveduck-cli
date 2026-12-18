@@ -18,6 +18,12 @@ type MuseScanGroup struct {
 	URL       string `json:"url"`
 	Due       bool   `json:"due"`
 	NextDueAt string `json:"next_due_at"`
+	// ScanMode is "full" unless the server-side incremental rollout switch
+	// is on and this group has proven coverage; ScanFrom then gives the
+	// actual lower bound to read from (30-minute overlap included). The
+	// 24-hour envelope and lookback_hours do not change either way.
+	ScanMode string `json:"scan_mode,omitempty"`
+	ScanFrom string `json:"scan_from,omitempty"`
 }
 
 type MuseConfig struct {
@@ -105,16 +111,21 @@ func (s *Service) MuseFacebookConfig(ctx context.Context) (MuseConfig, error) {
 		if g.Paused || g.Visibility != FBPublic || g.Key == "." || g.Key == ".." {
 			continue
 		}
-		last, err := s.st.LastMuseScan(ctx, g.Key, MuseGroup)
+		state, err := s.museState(ctx, g.Key, MuseGroup)
 		if err != nil {
 			return cfg, err
 		}
-		due, next := museDue(now, last, minutes)
+		due, next := museDue(now, state.attempt, minutes)
 		name := strings.TrimSpace(g.Name)
 		if name == "" {
 			name = g.Key
 		}
-		cfg.Groups = append(cfg.Groups, MuseScanGroup{GroupID: g.Key, GroupName: name, URL: g.URL, Due: due, NextDueAt: next.Format(time.RFC3339)})
+		mode, scanFrom := museScanMode(now, s.hosted.MuseIncremental, state, museFiltersHash(sets))
+		sg := MuseScanGroup{GroupID: g.Key, GroupName: name, URL: g.URL, Due: due, NextDueAt: next.Format(time.RFC3339), ScanMode: mode}
+		if mode == "incremental" {
+			sg.ScanFrom = scanFrom.In(ict).Format(time.RFC3339)
+		}
+		cfg.Groups = append(cfg.Groups, sg)
 	}
 	cfg.Enabled = len(cfg.Groups) > 0
 	if cfg.Enabled {

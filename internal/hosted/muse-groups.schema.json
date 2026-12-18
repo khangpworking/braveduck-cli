@@ -82,6 +82,70 @@
       "type": "string",
       "maxLength": 300,
       "pattern": "\\S"
+    },
+    "scan_stats": {
+      "type": "object",
+      "description": "Optional scan reporting. One stable scan_id per logical group scan; parts of at most ten posts repeat identical metadata and totals except batch_index. Counts are over unique canonical posts in the actual scan range: discovered, then recruitment candidates, then candidates already seen by Muse. A complete scan submits exactly recruitment minus already_seen posts across its parts (one empty part when that is zero).",
+      "properties": {
+        "scan_id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{8,96}$"
+        },
+        "batch_index": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "batch_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "full",
+            "incremental"
+          ]
+        },
+        "scan_from": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?\\+07:00$",
+          "description": "Actual lower bound read, required for incremental scans."
+        },
+        "discovered": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "recruitment": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "already_seen": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "page_requests": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000,
+          "description": "Optional diagnostic: page requests this scan made, repeated identically on every part."
+        }
+      },
+      "required": [
+        "scan_id",
+        "batch_index",
+        "batch_count",
+        "mode",
+        "discovered",
+        "recruitment",
+        "already_seen"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [
