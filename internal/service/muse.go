@@ -35,9 +35,10 @@ var (
 )
 
 type MusePostResult struct {
-	Permalink string `json:"permalink"`
-	Status    string `json:"status"`
-	MarkSeen  bool   `json:"mark_seen"`
+	Permalink    string `json:"permalink"`
+	Status       string `json:"status"`
+	MarkSeen     bool   `json:"mark_seen"`
+	FilterReason string `json:"filter_reason,omitempty"`
 }
 
 type MuseReceipt struct {
@@ -197,10 +198,11 @@ func (s *Service) DeliverMuseScan(ctx context.Context, in MuseDelivery) (MuseRec
 			}
 			postIDs = append(postIDs, url[strings.LastIndexByte(strings.TrimSuffix(url, "/"), '/')+1:])
 			item := MusePostResult{Permalink: url}
-			j, keep := facebookJob(g, d.Keywords, terms, p)
+			j, reason := facebookJob(g, d.Keywords, terms, p)
 			switch {
-			case !keep:
+			case reason != "":
 				item.Status = "filtered"
+				item.FilterReason = reason
 				receipt.MarkSeen = false
 			case len(board.find(j)) > 0:
 				item.Status = "duplicate"

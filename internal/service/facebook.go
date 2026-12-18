@@ -218,8 +218,8 @@ func (s *Service) IngestGroupPosts(ctx context.Context, key string, posts []Grou
 		posts = posts[:MaxGroupPosts]
 	}
 	for _, p := range posts {
-		j, ok := facebookJob(g, sets, terms, p)
-		if !ok {
+		j, reason := facebookJob(g, sets, terms, p)
+		if reason != "" {
 			continue
 		}
 		if len(board.find(j)) > 0 {
@@ -254,12 +254,13 @@ func facebookTerms(sets keyword.Sets) []string {
 	return terms
 }
 
-// facebookJob applies the same matching and keyword rules to both input paths.
-func facebookJob(g FBGroup, sets keyword.Sets, terms []string, p GroupPost) (jobs.Job, bool) {
+// facebookJob returns the first rejection category, or an empty string for a match.
+// Keep matched terms and free text out of diagnostic data.
+func facebookJob(g FBGroup, sets keyword.Sets, terms []string, p GroupPost) (jobs.Job, string) {
 	src, link, ok := scrape.SupportedLink(p.URL)
 	text := strings.TrimSpace(p.Text)
 	if !ok || src.ID != "facebook" || text == "" {
-		return jobs.Job{}, false
+		return jobs.Job{}, "invalid_post"
 	}
 	if len(text) > maxPostChars {
 		text = text[:maxPostChars]
@@ -272,14 +273,18 @@ func facebookJob(g FBGroup, sets keyword.Sets, terms []string, p GroupPost) (job
 			break
 		}
 	}
+	if !matched {
+		return jobs.Job{}, "no_search_match"
+	}
 	jp := scrape.ParsePost(text)
-	if !matched || !keyword.Filter(keyword.Job{Title: jp.Title, Description: text, Company: jp.Company}, sets).Keep {
-		return jobs.Job{}, false
+	decision := keyword.Filter(keyword.Job{Title: jp.Title, Description: text, Company: jp.Company}, sets)
+	if !decision.Keep {
+		return jobs.Job{}, decision.List
 	}
 	j := jobs.Job{
 		Title: nonEmpty(jp.Title, "Facebook post"), Company: jp.Company, Location: jp.Location,
 		Salary: jp.Salary, URL: link, FullJD: text, DiscoverySource: "facebook",
 		Notes: "From the Facebook group " + nonEmpty(g.Name, g.URL),
 	}
-	return j, true
+	return j, ""
 }

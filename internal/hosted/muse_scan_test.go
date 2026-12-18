@@ -224,6 +224,23 @@ func TestMuseScanStatsOverHTTP(t *testing.T) {
 	if again := call("submit_facebook_results", partArgs, false); !reflect.DeepEqual(again, r) {
 		t.Fatal("part replay changed")
 	}
+	// A filtered post exposes only a stable category. It can be reconsidered later.
+	excluded := load("muse-scan-part.json")
+	setWindow(excluded, end)
+	excluded["batch_id"] = "excluded_batch_01"
+	excluded["scan_stats"].(obj)["scan_id"] = "excluded_scan_01"
+	post := excluded["posts"].([]any)[0].(obj)
+	post["published_at"] = end.Add(-time.Minute).Format(time.RFC3339)
+	post["permalink"] = "https://www.facebook.com/groups/123456789/posts/9002/"
+	post["text"] = "Tuyển kế toán"
+	response := call("submit_facebook_results", excluded, false)
+	item := response["results"].([]any)[0].(obj)
+	if item["status"] != "filtered" || item["mark_seen"] != false || item["filter_reason"] != "no_search_match" {
+		t.Fatalf("filtered outcome %+v", item)
+	}
+	if replay := call("submit_facebook_results", excluded, false); !reflect.DeepEqual(response, replay) {
+		t.Fatal("replay changed filter reason")
+	}
 	if jobs, _ := owner.svc.ListJobs(ctx, service.ListFilter{}); len(jobs) != 1 {
 		t.Fatalf("jobs %d", len(jobs))
 	}

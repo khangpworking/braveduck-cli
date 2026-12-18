@@ -27,22 +27,23 @@ type FBGroup struct {
 // is one of a small set of safe codes the board localizes; raw client error
 // text is never stored or returned.
 type MuseGroupStatus struct {
-	State           string `json:"state" tstype:"'never_reported' | 'history_unknown' | 'disabled' | 'paused' | 'pending' | 'overdue' | 'incomplete' | 'completed_no_recruitment' | 'all_seen' | 'all_filtered' | 'all_duplicate' | 'imported' | 'completed'"`
-	LastSuccessAt   string `json:"last_success_at,omitempty"` // window end of the last complete scan
-	LastAttemptAt   string `json:"last_attempt_at,omitempty"`
-	NextDueAt       string `json:"next_due_at,omitempty"`
-	CoverageEnd     string `json:"coverage_end,omitempty"`
-	Mode            string `json:"mode,omitempty" tstype:"'full' | 'incremental' | ''"`
-	ScanFrom        string `json:"scan_from,omitempty"`
-	NewJobs         *int   `json:"new_jobs,omitempty"`
-	Discovered      *int   `json:"discovered,omitempty"`
-	Recruitment     *int   `json:"recruitment,omitempty"`
-	AlreadySeen     *int   `json:"already_seen,omitempty"`
-	Submitted       *int   `json:"submitted,omitempty"`
-	Imported        *int   `json:"imported,omitempty"`
-	Duplicate       *int   `json:"duplicate,omitempty"`
-	Filtered        *int   `json:"filtered,omitempty"`
-	FailureCategory string `json:"failure_category,omitempty" tstype:"'rate_limited' | 'access_lost' | 'paging_incomplete' | 'network_error' | 'coverage_gap' | 'incremental_disabled' | 'filter_changed' | 'unknown' | ''"`
+	State           string         `json:"state" tstype:"'never_reported' | 'history_unknown' | 'disabled' | 'paused' | 'pending' | 'overdue' | 'incomplete' | 'completed_no_recruitment' | 'all_seen' | 'all_filtered' | 'all_duplicate' | 'imported' | 'completed'"`
+	LastSuccessAt   string         `json:"last_success_at,omitempty"` // window end of the last complete scan
+	LastAttemptAt   string         `json:"last_attempt_at,omitempty"`
+	NextDueAt       string         `json:"next_due_at,omitempty"`
+	CoverageEnd     string         `json:"coverage_end,omitempty"`
+	Mode            string         `json:"mode,omitempty" tstype:"'full' | 'incremental' | ''"`
+	ScanFrom        string         `json:"scan_from,omitempty"`
+	NewJobs         *int           `json:"new_jobs,omitempty"`
+	Discovered      *int           `json:"discovered,omitempty"`
+	Recruitment     *int           `json:"recruitment,omitempty"`
+	AlreadySeen     *int           `json:"already_seen,omitempty"`
+	Submitted       *int           `json:"submitted,omitempty"`
+	Imported        *int           `json:"imported,omitempty"`
+	Duplicate       *int           `json:"duplicate,omitempty"`
+	Filtered        *int           `json:"filtered,omitempty"`
+	FilterReasons   map[string]int `json:"filter_reasons,omitempty"`
+	FailureCategory string         `json:"failure_category,omitempty" tstype:"'rate_limited' | 'access_lost' | 'paging_incomplete' | 'network_error' | 'coverage_gap' | 'incremental_disabled' | 'filter_changed' | 'unknown' | ''"`
 	// FailureReason is a deprecated alias of FailureCategory, kept so older
 	// board builds keep compiling against the API; it carries the same safe
 	// category code, never raw client text.

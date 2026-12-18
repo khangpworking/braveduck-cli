@@ -34,3 +34,11 @@ controls are added.
 
 - **WHEN** a non-owner board lists its Facebook groups
 - **THEN** no Muse scan status is present
+
+#### Scenario: Explain the first filter that excluded each post
+
+- **WHEN** a new Muse report contains filtered recruitment posts
+- **THEN** each filtered result identifies its first failed check in the existing order of search terms, required title, excluded title, excluded content and excluded company
+- **AND** the owner's group status counts each post once across all received parts, including after retry, with no matched keyword or post text in the breakdown
+- **AND** older filtered results without a recorded reason remain unclassified and the board shows the unavailable count
+- **AND** imported and duplicate posts have no filter reason, and filtered posts remain eligible for later scans

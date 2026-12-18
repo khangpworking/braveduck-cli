@@ -82,6 +82,7 @@ export interface MuseGroupStatus {
   imported?: number /* int */;
   duplicate?: number /* int */;
   filtered?: number /* int */;
+  filter_reasons?: { [key: string]: number /* int */};
   failure_category?: 'rate_limited' | 'access_lost' | 'paging_incomplete' | 'network_error' | 'coverage_gap' | 'incremental_disabled' | 'filter_changed' | 'unknown' | '';
   /**
    * FailureReason is a deprecated alias of FailureCategory, kept so older

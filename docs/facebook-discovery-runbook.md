@@ -163,6 +163,26 @@ telemetry: `muse.receipt.v1.<batch_id>` (existing),
 `muse.coverage.<group>`, `muse.last_full.<group>`. Jobs, receipt, part
 state, summary and coverage commit in one SQLite transaction.
 
+### Filter reasons
+
+Each new filtered result includes a `filter_reason` code. The first failed
+check wins, in the order below. Imported and duplicate results omit the
+field. Filtered results retain `mark_seen=false`. Muse can keep using the
+existing submission schema and receipt acknowledgement rules.
+
+| Code | Meaning |
+| --- | --- |
+| `no_search_match` | The post matched none of the search terms. |
+| `positive_title` | The title lacked a required keyword. |
+| `negative_title` | The title matched an excluded keyword. |
+| `negative_content` | The title or description matched an excluded content keyword. |
+| `negative_company` | The parsed company matched the exclusion list. |
+
+The owner's group status includes counts by code under `filter_reasons`.
+Delivery retries leave the counts unchanged. The UI shows any unexplained
+remainder as unavailable, including older scan parts. Historical receipts
+are immutable. The breakdown stores neither matched terms nor raw post text.
+
 ### Board status
 
 `GET /api/facebook-groups` gains a `muse` object per group **only** on the

@@ -523,13 +523,31 @@ func TestAppFacebookMuseStatus(t *testing.T) {
 		}
 		svc.SetGroupStatus(ctx, g.Key, "Synthetic Group", service.FBPublic, "")
 		svc.SetLeadCheck(ctx, "facebook", false)
-		svc.SetKeywords(ctx, keyword.Sets{"search_queries": {"developer"}})
+		svc.SetKeywords(ctx, keyword.Sets{"search_queries": {"developer"}, "negative_title": {"tester"}})
 		to := time.Now().Truncate(time.Hour)
 		_, err = svc.DeliverMuseScan(ctx, service.MuseDelivery{
 			Group: g.Key, WindowFrom: to.Add(-24 * time.Hour), WindowTo: to,
 			BatchID: "browser_quiet_01", Digest: sha256.Sum256([]byte("browser")), Complete: true,
 			Stats: &service.MuseScanStats{ScanID: "browser_scan_01", BatchIndex: 1, BatchCount: 1,
 				Mode: "full", Discovered: 12, Recruitment: 10, AlreadySeen: 10},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		g2, _, err := svc.FollowGroup(ctx, "https://www.facebook.com/groups/987654321/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc.SetGroupStatus(ctx, g2.Key, "Filter Test", service.FBPublic, "")
+		_, err = svc.DeliverMuseScan(ctx, service.MuseDelivery{
+			Group: g2.Key, WindowFrom: to.Add(-24 * time.Hour), WindowTo: to,
+			BatchID: "browser_filter_01", Digest: sha256.Sum256([]byte("filter")), Complete: true,
+			Posts: []service.GroupPost{
+				{URL: g2.URL + "posts/1/", Text: "Tuyển kế toán"},
+				{URL: g2.URL + "posts/2/", Text: "Designer"},
+				{URL: g2.URL + "posts/3/", Text: "Developer tester"},
+			},
+			Stats: &service.MuseScanStats{ScanID: "browser_scan_02", BatchIndex: 1, BatchCount: 1, Mode: "full", Discovered: 3, Recruitment: 3},
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -541,6 +559,15 @@ func TestAppFacebookMuseStatus(t *testing.T) {
 	waitText(t, row, "Muse scan: completed — all recruitment posts already seen")
 	waitText(t, row, "Found 12 → recruitment 10 → already seen 10 → submitted 0 → imported 0 / duplicate 0 / filtered 0")
 	waitText(t, row, "Next due:")
+	if row.MustHas("[data-muse-filter-reasons]") {
+		t.Fatal("quiet scan shows filter reasons")
+	}
+	reasons := d.MustElement(`[data-group="987654321"] [data-muse-filter-reasons]`)
+	waitText(t, reasons, "No matching search term")
+	waitText(t, reasons, "Excluded title keyword")
+	if !strings.Contains(reasons.MustText(), "2") || !strings.Contains(reasons.MustText(), "1") {
+		t.Fatal(reasons.MustText())
+	}
 	if wide := page.MustEval(`() => document.documentElement.scrollWidth`).Int(); wide > 375 {
 		t.Errorf("page is %dpx wide on a 375px phone", wide)
 	}
@@ -553,6 +580,9 @@ func TestAppFacebookMuseStatus(t *testing.T) {
 	row = d.MustElement(`[data-group="123456789"]`)
 	waitText(t, row, "Quét Muse: hoàn tất — mọi bài tuyển dụng đều đã xem")
 	waitText(t, row, "Tìm thấy 12 → tuyển dụng 10 → đã xem 10")
+	reasons = d.MustElement(`[data-group="987654321"] [data-muse-filter-reasons]`)
+	waitText(t, reasons, "Không khớp từ khóa tìm kiếm")
+	waitText(t, reasons, "Tiêu đề chứa từ khóa loại trừ")
 	if wide := page.MustEval(`() => document.documentElement.scrollWidth`).Int(); wide > 375 {
 		t.Errorf("page is %dpx wide on a 375px phone (vi)", wide)
 	}

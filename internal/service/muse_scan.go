@@ -176,14 +176,29 @@ func ValidateMuseScanStats(d MuseDelivery) error {
 	return nil
 }
 
+// Reasons were absent on older receipts. Never infer them from today's filters.
+func (r MuseReceipt) filterReasons() map[string]int {
+	var counts map[string]int
+	for _, result := range r.Results {
+		if result.Status == "filtered" && result.FilterReason != "" {
+			if counts == nil {
+				counts = make(map[string]int)
+			}
+			counts[result.FilterReason]++
+		}
+	}
+	return counts
+}
+
 // museScanPart is one committed part of a scan.
 type museScanPart struct {
-	BatchID   string   `json:"batch_id"`
-	PostIDs   []string `json:"post_ids,omitempty"`
-	Submitted int      `json:"submitted"`
-	Imported  int      `json:"imported"`
-	Duplicate int      `json:"duplicate"`
-	Filtered  int      `json:"filtered"`
+	BatchID       string         `json:"batch_id"`
+	PostIDs       []string       `json:"post_ids,omitempty"`
+	Submitted     int            `json:"submitted"`
+	Imported      int            `json:"imported"`
+	Duplicate     int            `json:"duplicate"`
+	Filtered      int            `json:"filtered"`
+	FilterReasons map[string]int `json:"filter_reasons,omitempty"`
 }
 
 // museScanRecord is the durable state of one logical scan.
@@ -224,12 +239,18 @@ type museScanRecord struct {
 	Covered         bool                 `json:"covered"`   // coverage cursor advanced by this scan
 }
 
-func (r *museScanRecord) totals() (submitted, imported, duplicate, filtered int) {
+func (r *museScanRecord) totals() (submitted, imported, duplicate, filtered int, reasons map[string]int) {
 	for _, p := range r.Parts {
 		submitted += p.Submitted
 		imported += p.Imported
 		duplicate += p.Duplicate
 		filtered += p.Filtered
+		for code, count := range p.FilterReasons {
+			if reasons == nil {
+				reasons = make(map[string]int)
+			}
+			reasons[code] += count
+		}
 	}
 	return
 }
@@ -253,21 +274,22 @@ type museGroupSummary struct {
 	OutcomeBatchID string     `json:"outcome_batch_id,omitempty"`
 	// OutcomeSkewed marks an outcome whose window ended after it first
 	// arrived (accepted within MuseClockSkew); it loses equal-end ties.
-	OutcomeSkewed   bool       `json:"outcome_skewed,omitempty"`
-	ScanID          string     `json:"scan_id,omitempty"`
-	Mode            string     `json:"mode,omitempty"`
-	ScanFrom        *time.Time `json:"scan_from,omitempty"`
-	Discovered      *int       `json:"discovered,omitempty"`
-	Recruitment     *int       `json:"recruitment,omitempty"`
-	AlreadySeen     *int       `json:"already_seen,omitempty"`
-	Submitted       int        `json:"submitted"`
-	Imported        int        `json:"imported"`
-	Duplicate       int        `json:"duplicate"`
-	Filtered        int        `json:"filtered"`
-	PendingScanID   string     `json:"pending_scan_id,omitempty"`
-	PendingSince    *time.Time `json:"pending_since,omitempty"`
-	PendingReceived int        `json:"pending_received,omitempty"`
-	PendingTotal    int        `json:"pending_total,omitempty"`
+	OutcomeSkewed   bool           `json:"outcome_skewed,omitempty"`
+	ScanID          string         `json:"scan_id,omitempty"`
+	Mode            string         `json:"mode,omitempty"`
+	ScanFrom        *time.Time     `json:"scan_from,omitempty"`
+	Discovered      *int           `json:"discovered,omitempty"`
+	Recruitment     *int           `json:"recruitment,omitempty"`
+	AlreadySeen     *int           `json:"already_seen,omitempty"`
+	Submitted       int            `json:"submitted"`
+	Imported        int            `json:"imported"`
+	Duplicate       int            `json:"duplicate"`
+	Filtered        int            `json:"filtered"`
+	FilterReasons   map[string]int `json:"filter_reasons,omitempty"`
+	PendingScanID   string         `json:"pending_scan_id,omitempty"`
+	PendingSince    *time.Time     `json:"pending_since,omitempty"`
+	PendingReceived int            `json:"pending_received,omitempty"`
+	PendingTotal    int            `json:"pending_total,omitempty"`
 	// FiltersHash is the filter generation of the last stable full
 	// reconciliation; only such a scan may update it.
 	FiltersHash string `json:"filters_hash,omitempty"`
@@ -514,6 +536,7 @@ func mergeMuseScan(d MuseDelivery, receipt MuseReceipt, postIDs []string, filter
 				sum.Submitted = receipt.Validated
 				sum.Imported = receipt.Imported
 				sum.Duplicate, sum.Filtered = 0, 0
+				sum.FilterReasons = receipt.filterReasons()
 				for _, r := range receipt.Results {
 					switch r.Status {
 					case "duplicate":
@@ -606,7 +629,7 @@ func mergeMuseScan(d MuseDelivery, receipt MuseReceipt, postIDs []string, filter
 			end := key.end
 			sum.OutcomeEnd, sum.OutcomeScanID, sum.OutcomeBatchID, sum.OutcomeSkewed = &end, key.scan, key.batch, key.skewed
 		}
-		part := museScanPart{BatchID: d.BatchID, PostIDs: postIDs, Submitted: len(d.Posts), Imported: receipt.Imported}
+		part := museScanPart{FilterReasons: receipt.filterReasons(), BatchID: d.BatchID, PostIDs: postIDs, Submitted: len(d.Posts), Imported: receipt.Imported}
 		for _, r := range receipt.Results {
 			switch r.Status {
 			case "duplicate":
@@ -640,7 +663,7 @@ func mergeMuseScan(d MuseDelivery, receipt MuseReceipt, postIDs []string, filter
 		if now.After(rec.LastPartAt) {
 			rec.LastPartAt = now
 		}
-		submitted, imported, duplicate, filtered := rec.totals()
+		submitted, imported, duplicate, filtered, reasons := rec.totals()
 		if submitted > st.Recruitment-st.AlreadySeen {
 			return nil, fmt.Errorf("%w: parts submit more posts than recruitment minus already_seen", ErrMuseConflict)
 		}
@@ -664,6 +687,7 @@ func mergeMuseScan(d MuseDelivery, receipt MuseReceipt, postIDs []string, filter
 			sum.Recruitment = intPtr(st.Recruitment)
 			sum.AlreadySeen = intPtr(st.AlreadySeen)
 			sum.Submitted, sum.Imported, sum.Duplicate, sum.Filtered = submitted, imported, duplicate, filtered
+			sum.FilterReasons = reasons
 			sum.LastComplete = earned && allParts
 			if allParts {
 				sum.PendingScanID, sum.PendingSince, sum.PendingReceived, sum.PendingTotal = "", nil, 0, 0
@@ -889,6 +913,7 @@ func museStatusFor(g FBGroup, st museGroupState, now time.Time, minutes int, ena
 		out.Imported = intPtr(sum.Imported)
 		out.Duplicate = intPtr(sum.Duplicate)
 		out.Filtered = intPtr(sum.Filtered)
+		out.FilterReasons = sum.FilterReasons
 	}
 	if sum.LastSuccessEnd != nil {
 		out.LastSuccessAt = sum.LastSuccessEnd.In(ict).Format(time.RFC3339)

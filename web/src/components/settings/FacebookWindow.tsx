@@ -43,6 +43,37 @@ const MUSE_FAILURE: Record<string, string> = {
   unknown: N_('incomplete scan'),
 }
 
+const FILTER_REASONS = [
+  ['no_search_match', N_('No matching search term')],
+  ['positive_title', N_('Missing required title keyword')],
+  ['negative_title', N_('Excluded title keyword')],
+  ['negative_content', N_('Excluded content keyword')],
+  ['negative_company', N_('Excluded company')],
+] as const
+
+function FilterBreakdown({ m }: { m: MuseStatus }) {
+  const { t } = useTranslation()
+  if (!m.filtered) return null
+  const counts: { label: string; count: number }[] = FILTER_REASONS.map(([key, label]) => ({
+    label,
+    count: m.filter_reasons?.[key] ?? 0,
+  })).filter(row => row.count > 0)
+  // Older reports and scans spanning an upgrade can lack some reasons.
+  const missing = m.filtered - counts.reduce((total, row) => total + row.count, 0)
+  if (missing > 0) counts.push({ label: N_('Reason unavailable'), count: missing })
+  return (
+    <span className="mt-1 block border-l-2 pl-2" data-muse-filter-reasons="">
+      <span className="block font-medium">{t('Why posts were filtered')}</span>
+      {counts.map(({ label, count }) => (
+        <span key={label} className="flex justify-between gap-2 text-muted-foreground">
+          <span>{t(label)}</span>
+          <span className="shrink-0 tabular-nums">{count}</span>
+        </span>
+      ))}
+    </span>
+  )
+}
+
 const when = (iso?: string) =>
   iso ? new Date(iso).toLocaleString(locale(), { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''
 
@@ -89,6 +120,7 @@ function MuseScanStatus({ m }: { m: MuseStatus }) {
       ) : m.last_attempt_at ? (
         <span className="block text-muted-foreground">{t('Scan counts are unavailable for earlier reports.')}</span>
       ) : null}
+      <FilterBreakdown m={m} />
       {m.failure_category ? (
         <span className="block text-warning">
           {m.consecutive_failures > 0
