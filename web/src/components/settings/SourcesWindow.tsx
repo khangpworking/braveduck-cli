@@ -80,7 +80,7 @@ function SourcesBody() {
   const all = scheds.data
   const health = new Map(status.data.sources.map(s => [s.name, s]))
   const isOn = new Map(board.data.map(b => [b.source, b.on]))
-  const others = all.filter(sc => !isSite(sc))
+  const others = all.filter(sc => !isSite(sc) && !sc.muse)
   const on = all.filter(sc => isSite(sc) && sc.every_minutes > 0 && isOn.get(sc.source) !== false)
   const needTerms = kw.ready && !(kw.data.search_queries ?? []).length
 
@@ -99,10 +99,11 @@ function SourcesBody() {
   // A job source: its switch, and how often braveduck checks it when it's a
   // site braveduck checks itself.
   const siteRow = (b: BoardSource) => {
-    const sc = all.find(x => x.source === b.source && isSite(x))
+    const sc = all.find(x => x.source === b.source && (isSite(x) || x.muse))
+    const label = sc?.muse ? t('Muse scan interval') : t('Check for new jobs:')
     const h = health.get(b.source)
     // Another tool's site (Facebook's scanner) words its state like a site.
-    const st = sc || h ? sourceState(sc ?? { builtin: true, task: false }, h) : null
+    const st = sc || h ? sourceState(sc?.muse || !sc ? { builtin: true, task: false } : sc, h) : null
     return (
       <div key={b.source} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b py-3 last:border-b-0" data-source={b.source}>
         <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
@@ -115,14 +116,19 @@ function SourcesBody() {
             <span className={cn('block text-small', b.on && st?.bad ? 'font-medium text-danger' : 'text-muted-foreground')}>
               {!b.on ? t('Off — its jobs don’t come to your board') : st ? t(st.text[0], { time: st.when ? msg(st.when) : '' }) : null}
             </span>
+            {sc?.muse && b.on && (
+              <span className="block text-small text-muted-foreground">
+                {sc.every_minutes === 0 ? t('Muse scans are off.') : t('Muse reads your public groups and filters on its next check.')}
+              </span>
+            )}
           </span>
         </label>
         {sc && b.on && (
-          <label className="flex items-center gap-2 text-small">
-            <span className="text-muted-foreground">{t('Check for new jobs:')}</span>
+          <label className="flex flex-wrap items-center gap-2 text-small">
+            <span className="text-muted-foreground">{label}</span>
             <Select
-              aria-label={t('{site}: {label}', { site: t(sc.name), label: t('Check for new jobs:') })}
-              value={!sc.builtin && !sc.configured ? '' : String(sc.every_minutes)}
+              aria-label={t('{site}: {label}', { site: t(sc.name), label })}
+              value={String(sc.every_minutes)}
               onChange={e => change.mutate({ sc, every: Number(e.target.value) })}
             >
               {intervalOptions(sc).map(o => (

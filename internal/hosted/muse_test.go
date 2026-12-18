@@ -336,3 +336,151 @@ func TestMuseLiveOwnerOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestMuseConfigOverHTTP(t *testing.T) {
+	ctx := t.Context()
+	t.Setenv("HOME", t.TempDir())
+	dir := t.TempDir()
+	key := "muse_" + strings.Repeat("a", 64)
+	path := filepath.Join(t.TempDir(), "digest")
+	if err := os.WriteFile(path, []byte(fmt.Sprintf("%x", sha256.Sum256([]byte(key)))), 0600); err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{Dir: dir, UserHeader: "Remote-User", Secret: secret, Owner: "alice", MaxUsers: 2, MuseKeyHashFile: path, MuseConfig: true}
+	if s, err := New(ctx, opts); err == nil {
+		s.Close()
+		t.Fatal("config without live flag")
+	}
+	opts.MuseLive = true
+	for _, name := range []string{"alice", "bob"} {
+		if err := os.Mkdir(filepath.Join(dir, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := New(ctx, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	owner := s.users["alice"]
+	other := s.users["bob"]
+	if _, err := owner.svc.SetLeadCheck(ctx, "facebook", false); err != nil {
+		t.Fatal(err)
+	}
+	follow := func(tn *tenant, id string, public bool) {
+		t.Helper()
+		if _, _, err := tn.svc.FollowGroup(ctx, "https://facebook.com/groups/"+id+"/"); err != nil {
+			t.Fatal(err)
+		}
+		if public {
+			if _, err := tn.svc.SetGroupStatus(ctx, id, "Group "+id, service.FBPublic, "internal only"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	follow(owner, "123", true)
+	follow(owner, "456", true)
+	follow(owner, "789", false)
+	follow(other, "999", true)
+	if _, err := other.st.AddKeywords(ctx, "search_queries", []string{"other-secret"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.svc.MuseFacebookConfig(ctx); err == nil {
+		t.Fatal("other tenant exposed")
+	}
+	ts := httptest.NewServer(s)
+	defer ts.Close()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-muse", Version: "1"}, nil)
+	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: ts.URL + musePath, HTTPClient: &http.Client{Transport: withKey{key}}, MaxRetries: -1}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	tools, err := session.ListTools(ctx, nil)
+	if err != nil || len(tools.Tools) != 2 {
+		t.Fatalf("%+v %v", tools, err)
+	}
+	type obj = map[string]any
+	call := func(name string, args obj, fail bool) obj {
+		t.Helper()
+		res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+		if err != nil || res.IsError != fail {
+			t.Fatalf("%s failed %v %+v", name, err, res)
+		}
+		if fail {
+			return nil
+		}
+		return res.StructuredContent.(obj)
+	}
+	config := func() obj { return call("get_facebook_config", obj{}, false) }
+	if config()["enabled"] != false {
+		t.Fatal("enabled without keywords")
+	}
+	call("get_facebook_config", obj{"user": "bob"}, true)
+	if _, err := owner.st.AddKeywords(ctx, "search_queries", []string{"developer"}); err != nil {
+		t.Fatal(err)
+	}
+	c := config()
+	if c["enabled"] != true || len(c["groups"].([]any)) != 2 {
+		t.Fatal(c)
+	}
+	raw, _ := json.Marshal(c)
+	for _, leak := range []string{"other-secret", "internal only", "999", "789", "alice", "bob"} {
+		if strings.Contains(string(raw), leak) {
+			t.Fatalf("leaked %s: %s", leak, raw)
+		}
+	}
+	sample, err := os.ReadFile("testdata/muse.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var args obj
+	if err := json.Unmarshal(sample, &args); err != nil {
+		t.Fatal(err)
+	}
+	args["dry_run"] = false
+	post := args["posts"].([]any)[0].(obj)
+	post["text"] = "Tuyển Developer"
+	send := func(group, link, id string, fail bool) obj {
+		args["group_id"], args["group_name"], args["batch_id"] = group, "Group "+group, id
+		post["permalink"] = "https://facebook.com/groups/" + link + "/posts/12345/"
+		return call("submit_facebook_results", args, fail)
+	}
+	send("123", "456", "mismatch_01", true)
+	send("789", "789", "checking_01", true)
+	send("999", "999", "wrong_user", true)
+	first := send("123", "123", "group_one", false)
+	if first["imported"] != float64(1) {
+		t.Fatal(first)
+	}
+	if _, err := owner.svc.PauseGroup(ctx, "123", true); err != nil {
+		t.Fatal(err)
+	}
+	if len(config()["groups"].([]any)) != 1 {
+		t.Fatal("pause ignored")
+	}
+	send("123", "123", "paused_01", true)
+	if !reflect.DeepEqual(first, send("123", "123", "group_one", false)) {
+		t.Fatal("retry changed")
+	}
+	send("456", "456", "group_one", true)
+	if _, err := owner.st.AddKeywords(ctx, "negative_title", []string{"developer"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(config()["filters"].(obj)["negative_title"].([]any)) != 1 {
+		t.Fatal("stale filters")
+	}
+	if r := send("456", "456", "group_two", false); r["results"].([]any)[0].(obj)["status"] != "filtered" {
+		t.Fatal(r)
+	}
+	if _, err := owner.svc.SetCrawlSchedule(ctx, "facebook", 0); err != nil {
+		t.Fatal(err)
+	}
+	if config()["enabled"] != false {
+		t.Fatal("schedule off ignored")
+	}
+	send("456", "456", "off_batch", true)
+	if jobs, err := other.svc.ListJobs(ctx, service.ListFilter{}); err != nil || len(jobs) != 0 {
+		t.Fatal("other board changed")
+	}
+}

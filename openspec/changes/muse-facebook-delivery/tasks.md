@@ -14,3 +14,10 @@
 - [x] 2.3 After authorization, follow group 1092167969340374 on the owner board. Verify public status, the enabled source, search terms and no duplicate group alias.
 - [x] 2.4 After deployment approval, back up both boards and configuration, deploy with the live flag and verify the HTTPS tool description and unauthorized challenge.
 - [ ] 2.5 Verify a real delivery and replay with Muse. Check that job count is stable after retry, no other board changed, and the schedule remains off until separately approved.
+
+## 3. Settings integration
+
+- [x] 3.1 Test owner-only config discovery, multiple followed groups, filters, independent due times, off state and stale submissions.
+- [x] 3.2 Verify that the English and Vietnamese job source controls update the MCP response using an isolated browser test.
+- [ ] 3.3 Enable the configuration flag and verify the two tools and eligible groups over production HTTPS.
+- [ ] 3.4 Confirm that Muse polls configuration, honors due flags and preserves existing seen and pending data.

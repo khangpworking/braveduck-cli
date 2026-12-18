@@ -16,6 +16,7 @@ var ErrDeliveryChanged = errors.New("Facebook delivery conditions changed")
 // The receipt is small, namespaced board metadata. It contains no post text.
 type FBDelivery struct {
 	Group         string
+	ScanEnd       time.Time
 	Keywords      keyword.Sets
 	SourceSetting string
 	SourceValue   string
@@ -55,6 +56,26 @@ func (s *Store) CommitFBDelivery(ctx context.Context, d FBDelivery, checkDuplica
 	}
 	if !enabled {
 		return "", ErrDeliveryChanged
+	}
+	if !d.ScanEnd.IsZero() {
+		var disabled bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM crawl_schedule WHERE source='facebook' AND every_minutes=0)").Scan(&disabled); err != nil {
+			return "", err
+		}
+		if disabled {
+			return "", ErrDeliveryChanged
+		}
+		end := d.ScanEnd
+		if end.After(d.Now) {
+			end = d.Now
+		}
+		// Update in the same transaction as the receipt, never on a replay.
+		_, err := tx.ExecContext(ctx, `INSERT INTO settings(key,value) VALUES(?,?)
+          ON CONFLICT(key) DO UPDATE SET value=max(value,excluded.value)`,
+			"muse.last_scan."+d.Group, end.UTC().Format(time.RFC3339))
+		if err != nil {
+			return "", err
+		}
 	}
 	if d.Keywords != nil {
 		rows, err := tx.QueryContext(ctx, "SELECT list_key,term FROM keyword_terms ORDER BY list_key,term")
@@ -109,4 +130,24 @@ func (s *Store) CommitFBDelivery(ctx context.Context, d FBDelivery, checkDuplica
 		}
 	}
 	return "", tx.Commit()
+}
+
+// LastMuseScan reads the last accepted window. Only the original group has
+// receipts from before the per-group scan cursor existed.
+func (s *Store) LastMuseScan(ctx context.Context, group, original string) (time.Time, error) {
+	raw, ok, err := s.Setting(ctx, "muse.last_scan."+group)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if !ok && group == original {
+		err = s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(json_extract(value,'$.ReceivedAt')),'')
+        FROM settings WHERE key GLOB 'muse.receipt.v1.*' AND json_extract(value,'$.GroupID') IS NULL`).Scan(&raw)
+		if err != nil {
+			return time.Time{}, err
+		}
+	}
+	if raw == "" {
+		return time.Time{}, nil
+	}
+	return time.Parse(time.RFC3339, raw)
 }

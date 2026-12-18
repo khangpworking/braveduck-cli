@@ -94,6 +94,7 @@ export const HostedMinEveryMinutes = 60;
  * SourceSchedule is one source's fetch setting.
  */
 export interface SourceSchedule {
+  muse?: boolean;
   source: string;
   name: string; // what the board calls it
   every_minutes: number /* int */; // 0 = off

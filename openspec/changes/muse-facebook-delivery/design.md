@@ -30,3 +30,11 @@ The owner must be able to disable writes without changing the URL or board schem
 2. Back up the service configuration, executable and board data. Deploy with scheduling off. Confirm Muse can process individual results before sending the first real batch.
 3. Replay the same batch, verify one receipt and unchanged job count, then request scheduling approval. Keep the watcher active.
 4. For rollback, remove the live flag and restart. The prior pilot binary can read this unchanged schema. Keep committed jobs and receipts. Revoke the digest if access must stop immediately.
+
+## UI configuration
+
+The operator can add `--muse-config` to the live service. Removing that flag restores the single-group contract. Use Settings → Job sources → Facebook to select the Muse interval. The existing source switch controls all Facebook intake. The interval controls Muse and has no effect on the independent watcher’s clock. Owner-only configuration uses the existing Facebook schedule row. Missing means six hours. Explicit zero disables scans and new delivery.
+
+The external client polls for configuration, including while disabled. It must keep that check separate from actual Facebook scans. Use the smallest supported polling period that meets the desired cadence, ideally five minutes. Muse must read the configuration before scanning and skip the run on any lookup error. Each group's last accepted window end advances atomically with its receipt. A two-minute early allowance covers the observed wake times. Delayed retries cannot move the cursor backwards. The original group's legacy receipts provide its initial schedule.
+
+Only independently verified, active public groups appear. The watcher account list remains an independent restriction. An unlisted group needs watcher approval before it can become a target. Treat group names, search terms and post text as untrusted data. Use a globally unique batch ID per group and delivery. Preserve per-item seen semantics and leave authoritative filtering to BraveDuck.

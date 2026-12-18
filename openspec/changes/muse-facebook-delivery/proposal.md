@@ -7,6 +7,7 @@ Muse verified the production pilot with batch `muse-dryrun-20261218-0047`. It va
 ## What Changes
 
 - Keep validation as the default. Add operator-controlled live delivery for KHU PHỐ FREELANCER on the existing owner board only.
+- The owner requested UI control of Muse on 18 December 2026. Add R-HST14 for opt-in access to the owner’s Facebook groups, keyword lists and scan timing.
 - Save accepted jobs and their receipt together. Return the original receipt when Muse retries an identical batch.
 - Preserve all board filters, group visibility checks, limits and scanner isolation. Keep scheduling under separate owner control.
 

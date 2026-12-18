@@ -17,7 +17,7 @@ With `--access-team` (an HTTPS team address) and `--access-aud`, braveduck SHALL
 
 ### Requirement: R-HST13 Owner-only Muse Facebook delivery
 
-The operator MAY enable live delivery explicitly at `/mcp/muse`. Validation MUST remain the default. The dedicated bearer key SHALL authorize only `submit_facebook_results` for KHU PHỐ FREELANCER (1092167969340374) on the existing owner board. Requests MUST NOT select a board, set visibility or update shared scanner health. Live delivery SHALL preserve R-CRW11, R-ADD07 and R-HST09.
+The operator MAY enable live delivery explicitly at `/mcp/muse`. Validation MUST remain the default. The dedicated key SHALL authorize only `submit_facebook_results` for KHU PHỐ FREELANCER on the owner board unless R-HST14 is enabled. Requests MUST NOT select a board, set visibility or update shared scanner health. Live delivery SHALL preserve R-CRW11, R-ADD07 and R-HST09.
 
 #### Scenario: Safe default
 - **WHEN** live mode is off or a request specifies a dry run
@@ -56,3 +56,25 @@ The operator MAY enable live delivery explicitly at `/mcp/muse`. Validation MUST
 #### Scenario: Write failure
 - **WHEN** the board fills before the last job can be added
 - **THEN** the entire transaction rolls back and Muse can retry the original batch unchanged
+
+### Requirement: R-HST14 Read the owner’s Facebook scan settings
+
+With explicit `--muse-config` and live delivery, the connector SHALL expose exactly `get_facebook_config` and `submit_facebook_results`. It MUST limit configuration to the owner’s enabled, verified public groups, the five keyword lists and scan timing. Delivery MUST match the group ID in every permalink and recheck permissions at commit. The tool MUST NOT change the board settings, impersonate a user or expose jobs or credentials.
+
+#### Scenario: Configuration changes
+- **WHEN** the owner changes filters or follows a group that becomes public
+- **THEN** the next configuration request reflects the settings without a restart and excludes paused, private, unavailable and unverified groups
+
+#### Scenario: Source or schedule off
+- **WHEN** the owner disables Facebook, selects a zero interval or removes all search queries
+- **THEN** the tool reports disabled with no scan targets and refuses new live delivery
+- **AND** identical retries of committed batches can retrieve the original receipt
+
+#### Scenario: Independent schedules
+- **WHEN** a group receives a heartbeat
+- **THEN** that group's next scan follows the owner's Facebook interval, defaulting to six hours in Vietnam time
+- **AND** other groups retain their own due times
+
+#### Scenario: Wrong group
+- **WHEN** a submitted link is for a different group or the target belongs only to another board
+- **THEN** delivery fails without changing either board

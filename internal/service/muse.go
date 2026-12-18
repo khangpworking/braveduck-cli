@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -40,6 +39,7 @@ type MuseReceipt struct {
 }
 
 type museRecord struct {
+	GroupID    string
 	Digest     [sha256.Size]byte
 	ReceivedAt time.Time
 	Reason     string
@@ -62,7 +62,7 @@ func replayMuse(raw string, digest [sha256.Size]byte) (MuseReceipt, error) {
 
 // DeliverMuse accepts an already validated envelope. The digest covers the
 // entire request, including its scan window and publication timestamps.
-func (s *Service) DeliverMuse(ctx context.Context, id string, digest [sha256.Size]byte, complete bool, reason string, posts []GroupPost) (MuseReceipt, error) {
+func (s *Service) DeliverMuse(ctx context.Context, group string, windowEnd time.Time, id string, digest [sha256.Size]byte, complete bool, reason string, posts []GroupPost) (MuseReceipt, error) {
 	var zero MuseReceipt
 	if len(id) < 8 || len(id) > 96 || len(posts) > 10 {
 		return zero, ErrInvalid
@@ -76,34 +76,48 @@ func (s *Service) DeliverMuse(ctx context.Context, id string, digest [sha256.Siz
 		return replayMuse(raw, digest)
 	}
 
-	g, ok, err := s.st.FBGroup(ctx, MuseGroup)
+	if !s.museConfigured() && group != MuseGroup {
+		return zero, ErrMuseBlocked
+	}
+	g, ok, err := s.st.FBGroup(ctx, group)
 	if err != nil {
 		return zero, err
 	}
 	if !ok || g.Visibility != FBPublic || g.Paused {
 		return zero, ErrMuseBlocked
 	}
-	off, found, err := s.st.Setting(ctx, sourcesOffKey)
+	off, on, err := s.museSource(ctx)
 	if err != nil {
 		return zero, err
 	}
-	var disabled []string
-	if found && (json.Unmarshal([]byte(off), &disabled) != nil || slices.Contains(disabled, "facebook")) {
+	if !on {
 		return zero, ErrMuseBlocked
 	}
-
-	d := store.FBDelivery{Group: MuseGroup, SourceSetting: sourcesOffKey, SourceValue: off, Limit: s.maxJobs, ReceiptKey: key}
+	d := store.FBDelivery{Group: group, SourceSetting: sourcesOffKey, SourceValue: off, Limit: s.maxJobs, ReceiptKey: key}
+	if s.museConfigured() {
+		minutes, err := s.museMinutes(ctx)
+		if err != nil {
+			return zero, err
+		}
+		if minutes == 0 {
+			return zero, ErrMuseBlocked
+		}
+		d.ScanEnd = windowEnd
+	}
 	receipt := MuseReceipt{BatchID: id, Complete: complete, Validated: len(posts), MarkSeen: len(posts) > 0, Committed: true}
 	var check func([]jobs.Job) bool
-	if len(posts) > 0 {
+	var terms []string
+	if len(posts) > 0 || s.museConfigured() {
 		d.Keywords, err = s.st.AllKeywords(ctx)
 		if err != nil {
 			return zero, err
 		}
-		terms := facebookTerms(d.Keywords)
+		terms = facebookTerms(d.Keywords)
 		if len(terms) == 0 {
 			return zero, ErrMuseBlocked
 		}
+	}
+	if len(posts) > 0 {
 		board, err := s.loadDupIndex(ctx)
 		if err != nil {
 			return zero, err
@@ -111,7 +125,7 @@ func (s *Service) DeliverMuse(ctx context.Context, id string, digest [sha256.Siz
 		var duplicates []jobs.Job
 		for _, p := range posts {
 			_, url, ok := scrape.SupportedLink(p.URL)
-			if !ok || !strings.HasPrefix(url, "https://www.facebook.com/groups/"+MuseGroup+"/posts/") || len(p.Text) > maxPostChars || strings.TrimSpace(p.Text) == "" {
+			if !ok || !strings.HasPrefix(url, "https://www.facebook.com/groups/"+group+"/posts/") || len(p.Text) > maxPostChars || strings.TrimSpace(p.Text) == "" {
 				return zero, ErrInvalid
 			}
 			item := MusePostResult{Permalink: url}
@@ -157,7 +171,7 @@ func (s *Service) DeliverMuse(ctx context.Context, id string, digest [sha256.Siz
 		}
 	}
 	d.Now = s.now().UTC()
-	raw, err := json.Marshal(museRecord{digest, d.Now, reason, receipt})
+	raw, err := json.Marshal(museRecord{GroupID: group, Digest: digest, ReceivedAt: d.Now, Reason: reason, Receipt: receipt})
 	if err != nil {
 		return zero, err
 	}
