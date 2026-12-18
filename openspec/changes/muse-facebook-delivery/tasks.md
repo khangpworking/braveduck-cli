@@ -20,4 +20,4 @@
 - [x] 3.1 Test owner-only config discovery, multiple followed groups, filters, independent due times, off state and stale submissions.
 - [x] 3.2 Verify that the English and Vietnamese job source controls update the MCP response using an isolated browser test.
 - [x] 3.3 Enable the configuration flag and verify the two tools and eligible groups over production HTTPS.
-- [ ] 3.4 Confirm that Muse polls configuration, honors due flags and preserves existing seen and pending data.
+- [x] 3.4 Confirm that Muse polls configuration, honors due flags and preserves existing seen and pending data.
