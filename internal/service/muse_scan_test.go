@@ -114,7 +114,7 @@ func TestMuseScan23PostsOutOfOrderRestart(t *testing.T) {
 		t.Fatalf("coverage %v, want %v", got, scanTo)
 	}
 	st := groupStatus(t, s)
-	if st.State != "imported" || st.NewJobs != 23 || st.Submitted != 23 || st.Imported != 23 ||
+	if st.State != "imported" || st.NewJobs == nil || *st.NewJobs != 23 || st.Submitted == nil || *st.Submitted != 23 || st.Imported == nil || *st.Imported != 23 ||
 		st.Discovered == nil || *st.Discovered != 30 || *st.Recruitment != 25 || *st.AlreadySeen != 2 {
 		t.Fatalf("final status (totals counted once): %+v", st)
 	}
@@ -350,7 +350,7 @@ func TestMuseIncompleteAttemptConsumesSlotNotCoverage(t *testing.T) {
 		t.Fatal("incomplete scan advanced coverage")
 	}
 	st := groupStatus(t, s)
-	if st.State != "incomplete" || st.ConsecutiveFailures != 1 || st.FailureReason != "rate_limited" {
+	if st.State != "incomplete" || st.ConsecutiveFailures != 1 || st.FailureCategory != "rate_limited" {
 		t.Fatalf("status %+v", st)
 	}
 	cfg, err := s.MuseFacebookConfig(ctx)
@@ -364,7 +364,7 @@ func TestMuseIncompleteAttemptConsumesSlotNotCoverage(t *testing.T) {
 	if _, err := s.DeliverMuseScan(ctx, d2); err != nil {
 		t.Fatal(err)
 	}
-	if st := groupStatus(t, s); st.ConsecutiveFailures != 0 || st.FailureReason != "" {
+	if st := groupStatus(t, s); st.ConsecutiveFailures != 0 || st.FailureCategory != "" {
 		t.Fatalf("streak not reset: %+v", st)
 	}
 }
@@ -585,14 +585,19 @@ func TestMuseIncrementalModeDecisions(t *testing.T) {
 	if mode != "full" {
 		t.Fatal("gap beyond lookback not full")
 	}
-	// Short overlap that still reaches the previous coverage end advances;
-	// a scan_from after it (a real gap) does not.
+	// The full 30-minute overlap is required (R-HST16: the scan starts at
+	// the coverage end minus 30 minutes). This test previously allowed a
+	// shortened 10-minute overlap to advance coverage; the owner review
+	// reconciled that with the plan and R-HST16 in favour of requiring
+	// the whole overlap, so a shortened overlap is now recorded
+	// incomplete with a full scan required, like a real gap.
 	for _, tc := range []struct {
 		name     string
 		scanFrom time.Time
 		covered  bool
 	}{
-		{"short overlap", scanTo.Add(-10 * time.Minute), true},
+		{"full overlap", scanTo.Add(-museOverlap), true},
+		{"shortened overlap", scanTo.Add(-10 * time.Minute), false},
 		{"gap", scanTo.Add(10 * time.Minute), false},
 	} {
 		s2 := newSvc(t)
@@ -609,6 +614,16 @@ func TestMuseIncrementalModeDecisions(t *testing.T) {
 		got := coverage(t, s2).Equal(scanTo.Add(6 * time.Hour))
 		if got != tc.covered {
 			t.Fatalf("%s: covered %v want %v", tc.name, got, tc.covered)
+		}
+		if !tc.covered {
+			if st := groupStatus(t, s2); st.State != "incomplete" || st.FailureCategory != failCoverageGap ||
+				st.LastSuccessAt != scanTo.Format(time.RFC3339) {
+				t.Fatalf("%s: status %+v", tc.name, st)
+			}
+			c2, _ := s2.MuseFacebookConfig(ctx)
+			if c2.Groups[0].ScanMode != "full" {
+				t.Fatalf("%s: next scan not full: %+v", tc.name, c2.Groups[0])
+			}
 		}
 	}
 	// Switch off: always full, whatever the coverage.

@@ -16,6 +16,7 @@ type MuseStatus = NonNullable<FBGroup['muse']>
 
 const MUSE_STATE: Record<MuseStatus['state'], [string, string]> = {
   never_reported: [N_('Muse scan: not reported yet'), 'text-muted-foreground'],
+  history_unknown: [N_('Muse scan: previous report details unavailable'), 'text-muted-foreground'],
   disabled: [N_('Muse scan: off'), 'text-muted-foreground'],
   paused: [N_('Muse scan: paused'), 'text-muted-foreground'],
   pending: [N_('Muse scan: delivery still arriving'), 'text-warning'],
@@ -27,6 +28,19 @@ const MUSE_STATE: Record<MuseStatus['state'], [string, string]> = {
   all_duplicate: [N_('Muse scan: completed — everything submitted was already on your board'), 'text-success'],
   imported: [N_('Muse scan: completed'), 'text-success'],
   completed: [N_('Muse scan: completed'), 'text-success'],
+}
+
+// Safe failure categories from the server, localized here; raw client
+// error text is never stored or shown. Unknown codes fall back generically.
+const MUSE_FAILURE: Record<string, string> = {
+  rate_limited: N_('rate limited'),
+  access_lost: N_('access lost'),
+  paging_incomplete: N_('paging incomplete'),
+  network_error: N_('network error'),
+  coverage_gap: N_('coverage gap — a full scan is required'),
+  incremental_disabled: N_('incremental scanning is off — a full scan is required'),
+  filter_changed: N_('filters changed during the scan — a full scan is required'),
+  unknown: N_('incomplete scan'),
 }
 
 const when = (iso?: string) =>
@@ -48,10 +62,16 @@ function MuseScanStatus({ m }: { m: MuseStatus }) {
       <span className="block text-muted-foreground">
         {m.last_success_at
           ? t('Last successful scan: {time}.', { time: when(m.last_success_at) })
-          : t('No successful scan yet.')}
+          : m.state === 'history_unknown'
+            ? t('Previous scan details are unavailable.')
+            : t('No successful scan yet.')}
         {m.next_due_at ? ' ' + t('Next due: {time}.', { time: when(m.next_due_at) }) : ''}
-        {' '}
-        {m.new_jobs === 1 ? t('1 new job from the last scan.') : t('{n} new jobs from the last scan.', { n: m.new_jobs })}
+        {m.new_jobs !== undefined
+          ? ' ' +
+            (m.new_jobs === 1
+              ? t('1 new job from the last scan.')
+              : t('{n} new jobs from the last scan.', { n: m.new_jobs }))
+          : ''}
       </span>
       {m.discovered !== undefined ? (
         <span className="block text-muted-foreground">
@@ -59,19 +79,24 @@ function MuseScanStatus({ m }: { m: MuseStatus }) {
             discovered: m.discovered,
             recruitment: m.recruitment ?? 0,
             seen: m.already_seen ?? 0,
-            submitted: m.submitted,
-            imported: m.imported,
-            duplicate: m.duplicate,
-            filtered: m.filtered,
+            submitted: m.submitted ?? 0,
+            imported: m.imported ?? 0,
+            duplicate: m.duplicate ?? 0,
+            filtered: m.filtered ?? 0,
           })}
           {m.mode === 'incremental' ? ' ' + t('(incremental counts cover the scanned range from {time})', { time: when(m.scan_from) }) : ''}
         </span>
       ) : m.last_attempt_at ? (
         <span className="block text-muted-foreground">{t('Scan counts are unavailable for earlier reports.')}</span>
       ) : null}
-      {m.consecutive_failures > 0 ? (
+      {m.failure_category ? (
         <span className="block text-warning">
-          {t('Failure: {reason} ({n} in a row)', { reason: m.failure_reason || t('incomplete scan'), n: m.consecutive_failures })}
+          {m.consecutive_failures > 0
+            ? t('Failure: {reason} ({n} in a row)', {
+                reason: t(MUSE_FAILURE[m.failure_category] ?? 'incomplete scan'),
+                n: m.consecutive_failures,
+              })
+            : t('Failure: {reason}', { reason: t(MUSE_FAILURE[m.failure_category] ?? 'incomplete scan') })}
         </span>
       ) : null}
     </span>

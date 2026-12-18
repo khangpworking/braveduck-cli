@@ -123,10 +123,20 @@ func validateMuse(b museBatch) error {
 			return err
 		}
 	}
+	// Posts must lie in the actual scanned interval [scan_from, to), not
+	// merely the outer 24-hour envelope. ValidateMuseScanStats has already
+	// required scan_from inside the window (equal to its start for a full
+	// scan), so the lower bound below is the stricter of the two. The
+	// lower bound is inclusive, the upper exclusive. Dry and live
+	// validation share this path.
+	lower := b.Window.From
+	if b.ScanStats != nil && b.ScanStats.ScanFrom != nil && b.ScanStats.ScanFrom.After(lower) {
+		lower = *b.ScanStats.ScanFrom
+	}
 	seen := make(map[string]bool)
 	for i, p := range b.Posts {
-		if p.PublishedAt.Before(b.Window.From) || !p.PublishedAt.Before(b.Window.To) {
-			return fmt.Errorf("post %d is outside [from,to)", i+1)
+		if p.PublishedAt.Before(lower) || !p.PublishedAt.Before(b.Window.To) {
+			return fmt.Errorf("post %d is outside the scanned interval [scan_from,to)", i+1)
 		}
 		if i > 0 && p.PublishedAt.After(b.Posts[i-1].PublishedAt) {
 			return errors.New("expected newest posts first")

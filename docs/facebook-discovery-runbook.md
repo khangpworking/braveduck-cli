@@ -74,12 +74,53 @@ Rules the server enforces:
   with no side effects. A missing part shows as pending, then overdue
   after a 15-minute grace period; success is never declared from the last
   index alone.
-- Incremental scans must record the actual `scan_from`. Coverage advances
-  only when every part of a complete scan commits **and** the scanned
-  range reaches back to the previous coverage end (full scans always do).
-  A failed attempt consumes its scheduled slot (attempt cursor) without
-  advancing coverage. Legacy deliveries without `scan_stats` never advance
-  coverage: coverage is unknown and a full scan is requested first.
+- Incremental scans must record the actual `scan_from`, inside the
+  envelope (`scan_from` at the window start for a full scan). Submitted
+  posts must lie in the actual scanned interval `[scan_from, to)` —
+  inclusive lower bound, exclusive upper — on dry and live validation
+  alike, not merely inside the 24-hour envelope.
+- Coverage and success credit are judged server-side at scan start (first
+  part), not only hinted in config. An incremental scan earns credit only
+  when the rollout switch is on, coverage is proven and within the
+  lookback, today's full reconciliation has run, no recovery is
+  outstanding, filters match the last stable full scan, and the actual
+  `scan_from` reaches the previous coverage end minus the full 30-minute
+  overlap (clamped to the window start). A scan that fails any of these —
+  switch off, a gap, a shortened overlap, daily rollover, a gap beyond
+  the lookback, filter drift — still commits its posts and receipt, but
+  is recorded incomplete with a safe failure category, does not advance
+  coverage or last success, does not reset the failure streak, and a full
+  scan is required next. (The shortened-overlap case previously advanced
+  coverage; the owner review reconciled that with the plan and R-HST16 in
+  favour of requiring the whole overlap.) A failed attempt consumes its
+  scheduled slot (attempt cursor) without advancing coverage. Legacy
+  deliveries without `scan_stats` never advance coverage: coverage is
+  unknown and a full scan is requested first.
+- Health ordering is one rule for both formats: the current outcome is
+  the delivery with the greatest `(window end, scan_id, batch_id)` tuple
+  (legacy deliveries have an empty `scan_id`, reported scans an empty
+  `batch_id`), so equal window ends resolve deterministically regardless
+  of arrival order. An older delivery still commits its receipt and
+  eligible posts, and a completing older scan may fill the monotonic
+  coverage cursor, but it never rewinds the newer outcome, streak,
+  pending fields or filter metadata. A newer legacy report supersedes a
+  pending multipart scan in the summary; the older scan's remaining parts
+  may still commit without masking it.
+- Filter generation is stored at scan start. If filters change between
+  parts (or before an incremental scan), posts filtered under the earlier
+  generation may have become eligible and an incremental scan would never
+  revisit them: a full scan under stable filters is required before
+  incremental scanning resumes, and a late part can re-impose but never
+  clear that requirement. Only a stable full reconciliation stamps the
+  new filter generation. Pause/resume likewise forces a full scan.
+- Failure reasons are classified at the boundary into a small set of safe
+  categories (`rate_limited`, `access_lost`, `paging_incomplete`,
+  `network_error`, `coverage_gap`, `incremental_disabled`,
+  `filter_changed`, `unknown`) and the raw text is dropped: it is never
+  persisted in telemetry or receipts, returned by the API, or logged. The
+  request digest still covers the original payload, so retry identity is
+  unchanged. The board localizes the category; `failure_reason` remains
+  as a deprecated alias carrying the same safe code.
 - Same `batch_id` + identical payload returns the identical receipt, even
   after restart or after the group is paused/disabled. Changed payload
   under the same ID conflicts. Dry runs change nothing. Mark a permalink
@@ -105,22 +146,46 @@ state, summary and coverage commit in one SQLite transaction.
 
 `GET /api/facebook-groups` gains a `muse` object per group **only** on the
 configured owner's board. The group list shows state (never reported /
-disabled / paused / pending / overdue / incomplete / completed with no
-recruitment / all seen / all filtered / all duplicate / imported), last
-successful scan, next due, new jobs, the funnel
+history unknown / disabled / paused / pending / overdue / incomplete /
+completed with no recruitment / all seen / all filtered / all duplicate /
+imported), last successful scan, next due, new jobs, the funnel
 discovered → recruitment → already seen → submitted → imported / duplicate
-/ filtered, sanitized failure reason and consecutive failures. Missing
-historical counts show as unavailable, never zero. Incremental counts are
-labelled as covering the scanned range. Overdue = shared due time plus a
-15-minute grace period with no new report, or a pending scan older than
-the grace period. Empty successes stay silent; no notifications are sent.
+/ filtered, the localized failure category and consecutive failures.
+Missing historical counts show as unavailable, never zero: a pre-upgrade
+attempt cursor with no recorded outcome shows as history unknown (due
+time preserved, no invented failure or zero counts) until the next report
+resolves it. Incremental counts are labelled as covering the scanned
+range. Overdue = shared due time plus a 15-minute grace period with no
+new report, or a pending scan older than the grace period. Empty
+successes stay silent; no notifications are sent.
+
+### R-CRW11 hand-over cap — interpretation for owner confirmation
+
+R-CRW11 caps a hand-over at 200 posts. Interpretation implemented here,
+pending owner confirmation: each separately committed MCP delivery is one
+hand-over. A Muse part carries at most ten posts, well under the cap, and
+there is **no** 200-post aggregate cutoff across the parts of a scan
+(verified with 201 submissions across 21 parts, none truncated); the
+binding limits remain ten per part and tenant job capacity. The legacy
+scanner path keeps its existing `MaxGroupPosts` behaviour unchanged. If a
+scan-wide cap is wanted instead, it needs an explicit rule and a
+resumable overflow protocol before behaviour changes.
 
 ## Incremental scanning (section 4)
 
 Off by default. Enable only after full-scan metrics and split-batch
 recovery are proven live, by adding `--muse-incremental` (requires
-`--muse-config`). Roll back by removing the flag: every group returns to
-full scans on the next poll; coverage state is kept. A full reconciliation
+`--muse-config`). The switch gates new incremental starts on the server,
+not only config hints: a fresh incremental scan delivered while it is off
+commits its posts but is recorded incomplete (`incremental_disabled`)
+with no coverage or success credit and a full scan required next.
+Identical committed retries always replay their original receipt,
+whatever the switch position. Roll back by removing the flag: every group
+returns to full scans on the next poll; coverage state is kept. A
+multipart scan that already started while the switch was on may finish
+during the rollback and earn its coverage if otherwise valid; a scan
+started while off stays invalid even if the switch returns before its
+last part — the next full scan is its recovery. A full reconciliation
 runs once per group per Vietnam calendar day at an existing shared slot,
 and after first use, reactivation, filter changes, incomplete scans,
 pending scans, or a coverage gap beyond 24 hours. Only stop paging early
@@ -161,7 +226,10 @@ to exhaustion (early stop demonstrably misses posts).
 
 ## Rollback
 
-- Incremental → full: remove `--muse-incremental`, restart. No data change.
+- Incremental → full: remove `--muse-incremental`, restart. No data
+  change. New incremental starts earn no credit while off; already-started
+  multipart scans may finish, committed retries replay unchanged (see
+  above).
 - Server downgrade: account for pending new-format batches first (let them
   commit or replay them unchanged against the new server), restore
   compatible client behavior, preserve seen lists and receipts. The new

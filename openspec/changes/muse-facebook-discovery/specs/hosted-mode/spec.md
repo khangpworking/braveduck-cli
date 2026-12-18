@@ -64,3 +64,40 @@ carry per-group `scan_mode`/`scan_from` hints; the shared interval,
   end
 - **AND** the first scan of each Vietnam calendar day is a full
   reconciliation at an existing shared slot
+
+#### Scenario: Ordering, unknown history and safe failure categories
+
+- **WHEN** an older delivery (either format) arrives after a newer outcome,
+  including equal window ends
+- **THEN** its receipt and eligible posts commit, but the newer outcome,
+  streak, pending fields and filter metadata are not rewound; a newer
+  legacy report is not masked by a pending multipart scan
+- **WHEN** only a pre-upgrade attempt cursor exists
+- **THEN** the group shows history unknown with its due time preserved and
+  counts unavailable, not a verified failure with zero counts
+- **WHEN** an incomplete scan reports free-text failure detail
+- **THEN** only a safe failure category is stored and shown, localized,
+  with a generic fallback; raw text appears in no telemetry, receipt, API
+  response or log, and the input digest still identifies retries
+- **WHEN** a scan submits more than 200 posts across parts of ten
+- **THEN** every part commits without aggregate truncation, each part
+  being one hand-over under R-CRW11 (interpretation for owner
+  confirmation)
+
+#### Scenario: Gap, switch-off start and filter drift earn no credit
+
+- **WHEN** an incremental scan starts after a gap, with a shortened
+  overlap, before the daily full reconciliation, beyond the lookback, or
+  while the rollout switch is off
+- **THEN** its posts commit but it is recorded incomplete, coverage and
+  last success do not advance, the failure streak is not reset, and a
+  full scan is required next; identical committed retries still replay,
+  and a multipart scan started while the switch was on may finish during
+  rollback
+- **WHEN** filters change between parts of a scan
+- **THEN** a full scan under stable filters is required before incremental
+  scanning resumes, and a late part never clears that requirement
+- **WHEN** a submitted post lies outside the actual scanned interval
+  `[scan_from, to)`, or `scan_from` lies outside the envelope
+- **THEN** dry and live validation both reject it; the lower bound is
+  inclusive and the upper exclusive

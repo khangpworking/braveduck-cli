@@ -32,6 +32,18 @@ import (
 //     covered (every part committed). Only this may seed an incremental
 //     scan. Legacy deliveries without scan_stats never advance it: their
 //     coverage is unknown and a full scan is requested first.
+//
+// Health ordering is one rule for both formats: a delivery is the current
+// outcome only if its (window end, scan_id, batch_id) tuple is at least the
+// stored outcome's, where a legacy delivery has an empty scan_id and a
+// reported scan an empty batch_id. Equal window ends therefore resolve
+// deterministically (a reported scan beats a legacy one, then the larger
+// ID wins) regardless of arrival order. Older deliveries still commit
+// their receipt and eligible posts, and a completing older scan may still
+// advance the monotonic coverage cursor, but they never rewind the newer
+// outcome, streak, pending fields or filter metadata. The one conservative
+// exception: a late part that proves filters drifted during its scan sets
+// the full-reconciliation requirement; it can never clear it.
 
 const (
 	museScanPrefix    = "muse.scan.v1."
@@ -109,16 +121,21 @@ func ValidateMuseScanStats(d MuseDelivery) error {
 	if st.PageRequests != nil && (*st.PageRequests < 0 || *st.PageRequests > maxScanCount) {
 		return fmt.Errorf("%w: page_requests out of range", ErrInvalid)
 	}
-	if st.ScanFrom != nil {
-		if st.ScanFrom.Before(d.WindowFrom.Add(-2*time.Hour)) || !st.ScanFrom.Before(d.WindowTo) {
-			return fmt.Errorf("%w: scan_from outside the window", ErrInvalid)
-		}
-	}
+	// scan_from is the actual lower bound of the scanned interval
+	// [scan_from, window_to). It must lie inside the envelope: an
+	// incremental bound before the window start would claim coverage the
+	// envelope cannot carry posts for, and a full scan reads from the
+	// window start exactly.
 	if st.Mode == "incremental" && st.ScanFrom == nil {
 		return fmt.Errorf("%w: an incremental scan must record scan_from", ErrInvalid)
 	}
-	if st.Mode == "full" && st.ScanFrom != nil && st.ScanFrom.After(d.WindowFrom) {
-		return fmt.Errorf("%w: a full scan must read from the window start", ErrInvalid)
+	if st.ScanFrom != nil {
+		if st.ScanFrom.Before(d.WindowFrom) || !st.ScanFrom.Before(d.WindowTo) {
+			return fmt.Errorf("%w: scan_from outside the window", ErrInvalid)
+		}
+		if st.Mode == "full" && !st.ScanFrom.Equal(d.WindowFrom) {
+			return fmt.Errorf("%w: a full scan must read from the window start", ErrInvalid)
+		}
 	}
 	submitted := st.Recruitment - st.AlreadySeen
 	if d.Complete {
@@ -167,24 +184,40 @@ type museScanPart struct {
 
 // museScanRecord is the durable state of one logical scan.
 type museScanRecord struct {
-	Group        string               `json:"group"`
-	ScanID       string               `json:"scan_id"`
-	WindowFrom   time.Time            `json:"window_from"`
-	WindowTo     time.Time            `json:"window_to"`
-	Complete     bool                 `json:"complete"`
-	Reason       string               `json:"reason,omitempty"`
-	Mode         string               `json:"mode"`
-	ScanFrom     *time.Time           `json:"scan_from,omitempty"`
-	Discovered   int                  `json:"discovered"`
-	Recruitment  int                  `json:"recruitment"`
-	AlreadySeen  int                  `json:"already_seen"`
-	BatchCount   int                  `json:"batch_count"`
-	PageRequests *int                 `json:"page_requests,omitempty"`
-	Parts        map[int]museScanPart `json:"parts"`
-	FirstSeenAt  time.Time            `json:"first_seen_at"`
-	LastPartAt   time.Time            `json:"last_part_at"`
-	Finalized    bool                 `json:"finalized"` // every part committed; totals counted once, here
-	Covered      bool                 `json:"covered"`   // coverage cursor advanced by this scan
+	Group      string    `json:"group"`
+	ScanID     string    `json:"scan_id"`
+	WindowFrom time.Time `json:"window_from"`
+	WindowTo   time.Time `json:"window_to"`
+	Complete   bool      `json:"complete"`
+	// FailureCategory is the classified form of the client's reason; the
+	// raw reason text is never persisted. Reason is read-only legacy state
+	// from before categories existed and is cleared on the next write.
+	FailureCategory string `json:"failure_category,omitempty"`
+	Reason          string `json:"reason,omitempty"`
+	// FiltersHash is the filter generation in force when the first part
+	// arrived; FilterDrift records that a later part arrived under
+	// different filters, so posts filtered early in the scan may have
+	// become eligible mid-scan.
+	FiltersHash string `json:"filters_hash,omitempty"`
+	FilterDrift bool   `json:"filter_drift,omitempty"`
+	// InvalidCategory is set at scan start when an incremental scan does
+	// not satisfy the server-side conditions (switch off, coverage gap,
+	// shortened overlap, daily reconciliation outstanding, filter drift).
+	// Its posts still commit, but it earns no coverage or success credit
+	// and a full scan is required next.
+	InvalidCategory string               `json:"invalid_category,omitempty"`
+	Mode            string               `json:"mode"`
+	ScanFrom        *time.Time           `json:"scan_from,omitempty"`
+	Discovered      int                  `json:"discovered"`
+	Recruitment     int                  `json:"recruitment"`
+	AlreadySeen     int                  `json:"already_seen"`
+	BatchCount      int                  `json:"batch_count"`
+	PageRequests    *int                 `json:"page_requests,omitempty"`
+	Parts           map[int]museScanPart `json:"parts"`
+	FirstSeenAt     time.Time            `json:"first_seen_at"`
+	LastPartAt      time.Time            `json:"last_part_at"`
+	Finalized       bool                 `json:"finalized"` // every part committed; totals counted once, here
+	Covered         bool                 `json:"covered"`   // coverage cursor advanced by this scan
 }
 
 func (r *museScanRecord) totals() (submitted, imported, duplicate, filtered int) {
@@ -208,23 +241,33 @@ type museGroupSummary struct {
 	LastComplete        bool       `json:"last_complete"`
 	HasReport           bool       `json:"has_report"`
 	ConsecutiveFailures int        `json:"consecutive_failures"`
-	FailureReason       string     `json:"failure_reason,omitempty"`
-	ScanID              string     `json:"scan_id,omitempty"`
-	Mode                string     `json:"mode,omitempty"`
-	ScanFrom            *time.Time `json:"scan_from,omitempty"`
-	Discovered          *int       `json:"discovered,omitempty"`
-	Recruitment         *int       `json:"recruitment,omitempty"`
-	AlreadySeen         *int       `json:"already_seen,omitempty"`
-	Submitted           int        `json:"submitted"`
-	Imported            int        `json:"imported"`
-	Duplicate           int        `json:"duplicate"`
-	Filtered            int        `json:"filtered"`
-	PendingScanID       string     `json:"pending_scan_id,omitempty"`
-	PendingSince        *time.Time `json:"pending_since,omitempty"`
-	PendingReceived     int        `json:"pending_received,omitempty"`
-	PendingTotal        int        `json:"pending_total,omitempty"`
-	FiltersHash         string     `json:"filters_hash,omitempty"`
-	ForceFull           bool       `json:"force_full,omitempty"` // reactivation: next scan is full
+	FailureCategory     string     `json:"failure_category,omitempty"`
+	FailureReason       string     `json:"failure_reason,omitempty"` // legacy raw text; classified and cleared on read, never emitted
+	// Outcome* is the ordering key of the delivery the summary describes.
+	OutcomeEnd      *time.Time `json:"outcome_end,omitempty"`
+	OutcomeScanID   string     `json:"outcome_scan_id,omitempty"`
+	OutcomeBatchID  string     `json:"outcome_batch_id,omitempty"`
+	ScanID          string     `json:"scan_id,omitempty"`
+	Mode            string     `json:"mode,omitempty"`
+	ScanFrom        *time.Time `json:"scan_from,omitempty"`
+	Discovered      *int       `json:"discovered,omitempty"`
+	Recruitment     *int       `json:"recruitment,omitempty"`
+	AlreadySeen     *int       `json:"already_seen,omitempty"`
+	Submitted       int        `json:"submitted"`
+	Imported        int        `json:"imported"`
+	Duplicate       int        `json:"duplicate"`
+	Filtered        int        `json:"filtered"`
+	PendingScanID   string     `json:"pending_scan_id,omitempty"`
+	PendingSince    *time.Time `json:"pending_since,omitempty"`
+	PendingReceived int        `json:"pending_received,omitempty"`
+	PendingTotal    int        `json:"pending_total,omitempty"`
+	// FiltersHash is the filter generation of the last stable full
+	// reconciliation; only such a scan may update it.
+	FiltersHash string `json:"filters_hash,omitempty"`
+	ForceFull   bool   `json:"force_full,omitempty"` // reactivation/incomplete/invalid: next scan is full
+	// FilterDrift requires a full scan under stable filters before
+	// incremental scanning may resume.
+	FilterDrift bool `json:"filter_drift,omitempty"`
 }
 
 func museFiltersHash(sets keyword.Sets) string {
@@ -240,12 +283,157 @@ func museFiltersHash(sets keyword.Sets) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func sanitizeReason(reason string) string {
-	reason = strings.TrimSpace(reason)
-	if len([]rune(reason)) > 120 {
-		reason = string([]rune(reason)[:120])
+// Safe failure categories. The client's free-text reason is classified into
+// one of these at the boundary and then dropped: raw error text (which may
+// carry credentials or post content) is never persisted in telemetry or
+// receipts, returned by the API, or logged. The request digest still covers
+// the original payload, so retry identity is unchanged.
+const (
+	failRateLimited         = "rate_limited"
+	failAccessLost          = "access_lost"
+	failPagingIncomplete    = "paging_incomplete"
+	failNetwork             = "network_error"
+	failCoverageGap         = "coverage_gap"
+	failIncrementalDisabled = "incremental_disabled"
+	failFilterChanged       = "filter_changed"
+	failUnknown             = "unknown"
+)
+
+var museFailureCategories = map[string]bool{
+	failRateLimited: true, failAccessLost: true, failPagingIncomplete: true,
+	failNetwork: true, failCoverageGap: true, failIncrementalDisabled: true,
+	failFilterChanged: true, failUnknown: true,
+}
+
+func classifyFailure(reason string) string {
+	r := strings.ToLower(strings.TrimSpace(reason))
+	if museFailureCategories[r] {
+		return r
 	}
-	return reason
+	switch {
+	case r == "":
+		return failUnknown
+	case strings.Contains(r, "rate") || strings.Contains(r, "429") ||
+		strings.Contains(r, "too many") || strings.Contains(r, "throttl"):
+		return failRateLimited
+	case strings.Contains(r, "login") || strings.Contains(r, "log in") ||
+		strings.Contains(r, "checkpoint") || strings.Contains(r, "access") ||
+		strings.Contains(r, "permission") || strings.Contains(r, "private") ||
+		strings.Contains(r, "unavailable") || strings.Contains(r, "blocked") ||
+		strings.Contains(r, "suspended") || strings.Contains(r, "captcha"):
+		return failAccessLost
+	case strings.Contains(r, "paging") || strings.Contains(r, "pagination") ||
+		strings.Contains(r, "boundary") || strings.Contains(r, "scroll") ||
+		strings.Contains(r, "page"):
+		return failPagingIncomplete
+	case strings.Contains(r, "timeout") || strings.Contains(r, "timed out") ||
+		strings.Contains(r, "network") || strings.Contains(r, "connection") ||
+		strings.Contains(r, "dns") || strings.Contains(r, "offline"):
+		return failNetwork
+	default:
+		return failUnknown
+	}
+}
+
+// failureCategoryOf is the category stored for a delivery: complete scans
+// carry none, whatever reason text accompanied them.
+func failureCategoryOf(d MuseDelivery) string {
+	if d.Complete {
+		return ""
+	}
+	return classifyFailure(d.Reason)
+}
+
+// normalizeSummary classifies any legacy raw failure text in a stored
+// summary and drops it, so it can never reach the API.
+func normalizeSummary(sum *museGroupSummary) {
+	if sum.FailureCategory == "" && sum.FailureReason != "" {
+		sum.FailureCategory = classifyFailure(sum.FailureReason)
+	} else if sum.FailureCategory != "" && !museFailureCategories[sum.FailureCategory] {
+		sum.FailureCategory = classifyFailure(sum.FailureCategory)
+	}
+	sum.FailureReason = ""
+	if sum.OutcomeEnd == nil && sum.HasReport && sum.LastAttemptEnd != nil {
+		// Summary written before outcome keys existed.
+		sum.OutcomeEnd = sum.LastAttemptEnd
+		sum.OutcomeScanID = sum.ScanID
+	}
+}
+
+// outcomeKey orders deliveries for health purposes; see the file header.
+type outcomeKey struct {
+	end   time.Time
+	scan  string
+	batch string
+}
+
+func (k outcomeKey) before(o outcomeKey) bool {
+	if !k.end.Equal(o.end) {
+		return k.end.Before(o.end)
+	}
+	if k.scan != o.scan {
+		return k.scan < o.scan
+	}
+	return k.batch < o.batch
+}
+
+func deliveryOutcomeKey(d MuseDelivery, now time.Time) outcomeKey {
+	k := outcomeKey{end: d.WindowTo}
+	if k.end.IsZero() {
+		k.end = now
+	}
+	if d.Stats != nil {
+		k.scan = d.Stats.ScanID
+	} else {
+		k.batch = d.BatchID
+	}
+	return k
+}
+
+// incrementalInvalidCategory judges a newly starting incremental scan
+// against the server-side conditions at its first part. It returns "" when
+// the scan may earn coverage, or the failure category to record when it may
+// not: the rollout switch gates new incremental starts here, not only in
+// config hints, and the actual lower bound must reach the previous coverage
+// end minus the full overlap (clamped to the window start). A scan that
+// fails this check still commits its posts and receipt; it is recorded
+// incomplete with a full scan required, and it neither advances coverage or
+// success nor resets the failure streak. Parts of an already-started scan
+// are never re-judged, so a multipart delivery started while the switch was
+// on can finish during a rollback; identical committed retries replay their
+// receipt before any of this runs.
+func incrementalInvalidCategory(get func(string) (string, bool, error), d MuseDelivery, sum museGroupSummary, filtersHash string, incremental bool) (string, error) {
+	if !incremental {
+		return failIncrementalDisabled, nil
+	}
+	if sum.FilterDrift || sum.FiltersHash == "" || filtersHash != sum.FiltersHash {
+		return failFilterChanged, nil
+	}
+	coverage, err := getTimeSetting(get, museCoverageKey+d.Group)
+	if err != nil {
+		return "", err
+	}
+	lastFull, err := getTimeSetting(get, museLastFullKey+d.Group)
+	if err != nil {
+		return "", err
+	}
+	required := coverage.Add(-museOverlap)
+	if required.Before(d.WindowFrom) {
+		required = d.WindowFrom
+	}
+	switch {
+	case sum.ForceFull:
+		return failCoverageGap, nil // a full recovery scan is outstanding
+	case sum.PendingScanID != "":
+		return failCoverageGap, nil // another scan is still arriving
+	case coverage.IsZero() || coverage.Before(d.WindowFrom):
+		return failCoverageGap, nil // unproven coverage, or a gap beyond the lookback
+	case lastFull.IsZero() || lastFull.In(ict).Format("2006-01-02") != d.WindowTo.In(ict).Format("2006-01-02"):
+		return failCoverageGap, nil // today's full reconciliation has not run
+	case d.Stats.ScanFrom == nil || d.Stats.ScanFrom.After(required):
+		return failCoverageGap, nil // gap or shortened overlap
+	}
+	return "", nil
 }
 
 // mergeMuseScan folds one committed part into the scan record and the group
@@ -255,7 +443,7 @@ func sanitizeReason(reason string) string {
 // part (same scan and index, different batch or posts; a post ID repeated
 // across parts; metadata that disagrees with earlier parts) fails the whole
 // delivery with ErrMuseConflict and no side effects.
-func mergeMuseScan(d MuseDelivery, receipt MuseReceipt, postIDs []string, filtersHash string, now time.Time) func(func(string) (string, bool, error)) (map[string]string, error) {
+func mergeMuseScan(d MuseDelivery, receipt MuseReceipt, postIDs []string, filtersHash string, incremental bool, now time.Time) func(func(string) (string, bool, error)) (map[string]string, error) {
 	return func(get func(string) (string, bool, error)) (map[string]string, error) {
 		out := map[string]string{}
 		sumKey := museSummaryPrefix + d.Group
@@ -265,7 +453,13 @@ func mergeMuseScan(d MuseDelivery, receipt MuseReceipt, postIDs []string, filter
 		} else if ok {
 			_ = json.Unmarshal([]byte(raw), &sum) // a corrupt summary restarts; receipts still govern replay
 		}
+		normalizeSummary(&sum)
 		sum.Group = d.Group
+		// One ordering rule for both formats (see the file header): only a
+		// current delivery may replace the summary outcome.
+		key := deliveryOutcomeKey(d, now)
+		current := sum.OutcomeEnd == nil ||
+			!key.before(outcomeKey{end: *sum.OutcomeEnd, scan: sum.OutcomeScanID, batch: sum.OutcomeBatchID})
 		sum.HasReport = true
 		if sum.LastAttemptAt == nil || now.After(*sum.LastAttemptAt) {
 			t := now
@@ -275,37 +469,46 @@ func mergeMuseScan(d MuseDelivery, receipt MuseReceipt, postIDs []string, filter
 			t := d.WindowTo
 			sum.LastAttemptEnd = &t
 		}
-		if filtersHash != "" {
-			sum.FiltersHash = filtersHash
+		if current {
+			end := key.end
+			sum.OutcomeEnd, sum.OutcomeScanID, sum.OutcomeBatchID = &end, key.scan, key.batch
 		}
 
 		if d.Stats == nil {
 			// Legacy delivery: attempt and outcome are known, the funnel
-			// and coverage are not. Never invent either.
-			sum.LastComplete = d.Complete
-			sum.ScanID, sum.Mode, sum.ScanFrom = "", "", nil
-			sum.Discovered, sum.Recruitment, sum.AlreadySeen = nil, nil, nil
-			sum.Submitted = receipt.Validated
-			sum.Imported = receipt.Imported
-			sum.Duplicate, sum.Filtered = 0, 0
-			for _, r := range receipt.Results {
-				switch r.Status {
-				case "duplicate":
-					sum.Duplicate++
-				case "filtered":
-					sum.Filtered++
+			// and coverage are not. Never invent either, and never let it
+			// satisfy a full-reconciliation requirement.
+			if current {
+				sum.LastComplete = d.Complete
+				sum.ScanID, sum.Mode, sum.ScanFrom = "", "", nil
+				sum.Discovered, sum.Recruitment, sum.AlreadySeen = nil, nil, nil
+				sum.Submitted = receipt.Validated
+				sum.Imported = receipt.Imported
+				sum.Duplicate, sum.Filtered = 0, 0
+				for _, r := range receipt.Results {
+					switch r.Status {
+					case "duplicate":
+						sum.Duplicate++
+					case "filtered":
+						sum.Filtered++
+					}
 				}
-			}
-			if d.Complete {
-				sum.ConsecutiveFailures = 0
-				sum.FailureReason = ""
-				if !d.WindowTo.IsZero() && (sum.LastSuccessEnd == nil || d.WindowTo.After(*sum.LastSuccessEnd)) {
-					t := d.WindowTo
-					sum.LastSuccessEnd = &t
+				// A newer legacy report supersedes any pending multipart
+				// scan in the summary; its remaining parts may still
+				// commit, but as an older scan they cannot mask this.
+				sum.PendingScanID, sum.PendingSince, sum.PendingReceived, sum.PendingTotal = "", nil, 0, 0
+				if d.Complete {
+					sum.ConsecutiveFailures = 0
+					sum.FailureCategory = ""
+					if !d.WindowTo.IsZero() && (sum.LastSuccessEnd == nil || d.WindowTo.After(*sum.LastSuccessEnd)) {
+						t := d.WindowTo
+						sum.LastSuccessEnd = &t
+					}
+				} else {
+					sum.ConsecutiveFailures++
+					sum.FailureCategory = failureCategoryOf(d)
+					sum.ForceFull = true
 				}
-			} else {
-				sum.ConsecutiveFailures++
-				sum.FailureReason = sanitizeReason(d.Reason)
 			}
 			raw, err := json.Marshal(sum)
 			if err != nil {
@@ -324,19 +527,37 @@ func mergeMuseScan(d MuseDelivery, receipt MuseReceipt, postIDs []string, filter
 			if err := json.Unmarshal([]byte(raw), &rec); err != nil {
 				return nil, errors.New("stored Muse scan state is unreadable")
 			}
+			if rec.FailureCategory == "" && rec.Reason != "" {
+				rec.FailureCategory = classifyFailure(rec.Reason)
+			}
+			rec.Reason = ""
 			if rec.Group != d.Group || !rec.WindowFrom.Equal(d.WindowFrom) || !rec.WindowTo.Equal(d.WindowTo) ||
 				rec.Complete != d.Complete || rec.Mode != st.Mode || rec.Discovered != st.Discovered ||
 				rec.Recruitment != st.Recruitment || rec.AlreadySeen != st.AlreadySeen || rec.BatchCount != st.BatchCount ||
-				rec.Reason != sanitizeReason(d.Reason) || !sameIntPtr(rec.PageRequests, st.PageRequests) ||
+				rec.FailureCategory != failureCategoryOf(d) || !sameIntPtr(rec.PageRequests, st.PageRequests) ||
 				!sameTimePtr(rec.ScanFrom, st.ScanFrom) {
 				return nil, fmt.Errorf("%w: scan %s was already reported with different metadata", ErrMuseConflict, st.ScanID)
+			}
+			if rec.FiltersHash != "" && filtersHash != "" && filtersHash != rec.FiltersHash {
+				// Filters changed between parts: posts filtered under the
+				// earlier generation may now be eligible, and an
+				// incremental scan would never revisit them.
+				rec.FilterDrift = true
 			}
 		} else {
 			rec = museScanRecord{
 				Group: d.Group, ScanID: st.ScanID, WindowFrom: d.WindowFrom, WindowTo: d.WindowTo,
-				Complete: d.Complete, Reason: sanitizeReason(d.Reason), Mode: st.Mode, ScanFrom: st.ScanFrom,
+				Complete: d.Complete, FailureCategory: failureCategoryOf(d), Mode: st.Mode, ScanFrom: st.ScanFrom,
 				Discovered: st.Discovered, Recruitment: st.Recruitment, AlreadySeen: st.AlreadySeen,
 				BatchCount: st.BatchCount, PageRequests: st.PageRequests, Parts: map[int]museScanPart{}, FirstSeenAt: now,
+				FiltersHash: filtersHash,
+			}
+			if st.Mode == "incremental" {
+				invalid, err := incrementalInvalidCategory(get, d, sum, filtersHash, incremental)
+				if err != nil {
+					return nil, err
+				}
+				rec.InvalidCategory = invalid
 			}
 		}
 		part := museScanPart{BatchID: d.BatchID, PostIDs: postIDs, Submitted: len(d.Posts), Imported: receipt.Imported}
@@ -381,19 +602,18 @@ func mergeMuseScan(d MuseDelivery, receipt MuseReceipt, postIDs []string, filter
 		if allParts && d.Complete && submitted != st.Recruitment-st.AlreadySeen {
 			return nil, fmt.Errorf("%w: complete scan submitted %d posts, totals say %d", ErrMuseConflict, submitted, st.Recruitment-st.AlreadySeen)
 		}
+		// A scan earns coverage and success credit only when it is
+		// complete, its range was valid at scan start, and filters were
+		// stable throughout.
+		earned := d.Complete && rec.InvalidCategory == "" && !rec.FilterDrift
 
-		// The summary describes the newest scan (by window end, then by
-		// first part seen); a late part of an older scan updates its own
-		// record and coverage but does not rewind the summary.
-		newest := sum.ScanID == "" || sum.ScanID == st.ScanID ||
-			sum.LastAttemptEnd == nil || !d.WindowTo.Before(*sum.LastAttemptEnd)
-		if newest {
+		if current {
 			sum.ScanID, sum.Mode, sum.ScanFrom = st.ScanID, st.Mode, st.ScanFrom
 			sum.Discovered = intPtr(st.Discovered)
 			sum.Recruitment = intPtr(st.Recruitment)
 			sum.AlreadySeen = intPtr(st.AlreadySeen)
 			sum.Submitted, sum.Imported, sum.Duplicate, sum.Filtered = submitted, imported, duplicate, filtered
-			sum.LastComplete = d.Complete && allParts
+			sum.LastComplete = earned && allParts
 			if allParts {
 				sum.PendingScanID, sum.PendingSince, sum.PendingReceived, sum.PendingTotal = "", nil, 0, 0
 			} else {
@@ -403,22 +623,25 @@ func mergeMuseScan(d MuseDelivery, receipt MuseReceipt, postIDs []string, filter
 				sum.PendingReceived, sum.PendingTotal = len(rec.Parts), rec.BatchCount
 			}
 		}
+		if rec.FilterDrift {
+			// Conservative in both directions of arrival order: drift
+			// proven by any part requires a stable full reconciliation,
+			// and no late part can clear that requirement.
+			sum.FilterDrift = true
+			sum.ForceFull = true
+		}
 
 		if allParts && !rec.Finalized {
 			rec.Finalized = true
-			if d.Complete {
-				// Coverage advances only now, and only when the scanned
-				// range really reaches back to what was covered before:
-				// a full scan always does; an incremental scan must start
-				// at or before the previous coverage end (the overlap),
-				// or at the window start.
+			if earned {
+				// Coverage advances only now. The range was validated at
+				// scan start; the cursor itself is monotonic, so a late
+				// older scan can fill it but never rewind it.
 				prevCoverage, err := getTimeSetting(get, museCoverageKey+d.Group)
 				if err != nil {
 					return nil, err
 				}
-				covered := st.Mode == "full" ||
-					(st.ScanFrom != nil && (!st.ScanFrom.After(prevCoverage) || !st.ScanFrom.After(d.WindowFrom)))
-				if covered && d.WindowTo.After(prevCoverage) {
+				if d.WindowTo.After(prevCoverage) {
 					rec.Covered = true
 					out[museCoverageKey+d.Group] = d.WindowTo.UTC().Format(time.RFC3339)
 				}
@@ -431,19 +654,42 @@ func mergeMuseScan(d MuseDelivery, receipt MuseReceipt, postIDs []string, filter
 						out[museLastFullKey+d.Group] = d.WindowTo.UTC().Format(time.RFC3339)
 					}
 				}
-				if newest {
+			}
+			if current {
+				switch {
+				case earned:
 					sum.ConsecutiveFailures = 0
-					sum.FailureReason = ""
-					sum.ForceFull = false
+					sum.FailureCategory = ""
 					if sum.LastSuccessEnd == nil || d.WindowTo.After(*sum.LastSuccessEnd) {
 						t := d.WindowTo
 						sum.LastSuccessEnd = &t
 					}
+					if st.Mode == "full" {
+						// Only a stable full reconciliation clears the
+						// recovery requirements and stamps the filter
+						// generation it ran under.
+						sum.ForceFull = false
+						sum.FilterDrift = false
+						sum.FiltersHash = rec.FiltersHash
+					}
+				case d.Complete:
+					// Complete paging, but the range or filter generation
+					// does not prove coverage: record incomplete, keep
+					// the failure state, require a full scan.
+					category := rec.InvalidCategory
+					if category == "" {
+						category = failFilterChanged
+					}
+					sum.FailureCategory = category
+					sum.ForceFull = true
+					if category != failFilterChanged {
+						sum.ConsecutiveFailures++
+					}
+				default:
+					sum.ConsecutiveFailures++
+					sum.FailureCategory = failureCategoryOf(d)
+					sum.ForceFull = true // an incomplete scan is followed by a full one
 				}
-			} else if newest {
-				sum.ConsecutiveFailures++
-				sum.FailureReason = sanitizeReason(d.Reason)
-				sum.ForceFull = true // an incomplete scan is followed by a full one
 			}
 		}
 		rawRec, err := json.Marshal(rec)
@@ -513,6 +759,7 @@ func (s *Service) museState(ctx context.Context, group, original string) (museGr
 	} else if ok {
 		if json.Unmarshal([]byte(raw), &st.summary) == nil {
 			st.hasSum = true
+			normalizeSummary(&st.summary)
 		}
 	}
 	var err error
@@ -545,7 +792,7 @@ var ict = time.FixedZone("ICT", 7*3600)
 // after reactivation, a filter change, an incomplete scan, or a coverage
 // gap beyond the lookback. scanFrom is set only for incremental scans.
 func museScanMode(now time.Time, incremental bool, st museGroupState, filtersHash string) (mode string, scanFrom time.Time) {
-	if !incremental || st.coverage.IsZero() || st.summary.ForceFull {
+	if !incremental || st.coverage.IsZero() || st.summary.ForceFull || st.summary.FilterDrift {
 		return "full", time.Time{}
 	}
 	windowFrom := now.Add(-24 * time.Hour)
@@ -574,24 +821,32 @@ func museStatusFor(g FBGroup, st museGroupState, now time.Time, minutes int, ena
 	sum := st.summary
 	out := &store.MuseGroupStatus{
 		ConsecutiveFailures: sum.ConsecutiveFailures,
-		FailureReason:       sum.FailureReason,
+		FailureCategory:     sum.FailureCategory,
+		FailureReason:       sum.FailureCategory, // deprecated alias, same safe code
 		Mode:                sum.Mode,
-		Submitted:           sum.Submitted,
-		Imported:            sum.Imported,
-		Duplicate:           sum.Duplicate,
-		Filtered:            sum.Filtered,
-		NewJobs:             sum.Imported,
 		Discovered:          sum.Discovered,
 		Recruitment:         sum.Recruitment,
 		AlreadySeen:         sum.AlreadySeen,
 		PendingReceived:     sum.PendingReceived,
 		PendingTotal:        sum.PendingTotal,
 	}
+	if sum.HasReport {
+		// Counts describe a real reported scan; without one they stay nil
+		// (unavailable) rather than showing invented zeros.
+		out.NewJobs = intPtr(sum.Imported)
+		out.Submitted = intPtr(sum.Submitted)
+		out.Imported = intPtr(sum.Imported)
+		out.Duplicate = intPtr(sum.Duplicate)
+		out.Filtered = intPtr(sum.Filtered)
+	}
 	if sum.LastSuccessEnd != nil {
 		out.LastSuccessAt = sum.LastSuccessEnd.In(ict).Format(time.RFC3339)
 	}
 	if sum.LastAttemptAt != nil {
 		out.LastAttemptAt = sum.LastAttemptAt.In(ict).Format(time.RFC3339)
+	} else if !st.attempt.IsZero() {
+		// Pre-upgrade attempt: its window end is known, its outcome is not.
+		out.LastAttemptAt = st.attempt.In(ict).Format(time.RFC3339)
 	}
 	if sum.ScanFrom != nil {
 		out.ScanFrom = sum.ScanFrom.In(ict).Format(time.RFC3339)
@@ -627,6 +882,11 @@ func museStatusFor(g FBGroup, st museGroupState, now time.Time, minutes int, ena
 		// The shared due time plus grace passed with no new report; a
 		// newer report would have moved the attempt cursor and next due.
 		out.State = "overdue"
+	case !sum.HasReport:
+		// An attempt cursor from before scan reporting existed: due time
+		// is preserved, but success, failure and counts are unknown, not
+		// a verified failure.
+		out.State = "history_unknown"
 	case !sum.LastComplete:
 		out.State = "incomplete"
 	case sum.Recruitment != nil && *sum.Recruitment == 0:

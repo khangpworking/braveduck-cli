@@ -42,8 +42,12 @@ type museRecord struct {
 	GroupID    string
 	Digest     [sha256.Size]byte
 	ReceivedAt time.Time
-	Reason     string
-	Receipt    MuseReceipt
+	// FailureCategory is the classified form of the client's reason; raw
+	// reason text is never persisted. Records written before categories
+	// existed carry a Reason field instead, which replay ignores. The
+	// digest still covers the original payload, reason included.
+	FailureCategory string `json:"FailureCategory,omitempty"`
+	Receipt         MuseReceipt
 	// Scan metadata for split-batch deliveries; absent on legacy receipts,
 	// which still replay exactly as before.
 	ScanID     string         `json:"ScanID,omitempty"`
@@ -85,7 +89,7 @@ func (s *Service) DeliverMuse(ctx context.Context, group string, windowEnd time.
 // and again inside the delivery transaction, whatever the client filtered.
 func (s *Service) DeliverMuseScan(ctx context.Context, in MuseDelivery) (MuseReceipt, error) {
 	group, windowEnd, id, digest := in.Group, in.WindowTo, in.BatchID, in.Digest
-	complete, reason, posts := in.Complete, in.Reason, in.Posts
+	complete, posts := in.Complete, in.Posts
 	var zero MuseReceipt
 	if len(id) < 8 || len(id) > 96 || len(posts) > 10 {
 		return zero, ErrInvalid
@@ -199,7 +203,7 @@ func (s *Service) DeliverMuseScan(ctx context.Context, in MuseDelivery) (MuseRec
 		}
 	}
 	d.Now = s.now().UTC()
-	record := museRecord{GroupID: group, Digest: digest, ReceivedAt: d.Now, Reason: reason, Receipt: receipt,
+	record := museRecord{GroupID: group, Digest: digest, ReceivedAt: d.Now, FailureCategory: failureCategoryOf(in), Receipt: receipt,
 		WindowFrom: in.WindowFrom, WindowTo: in.WindowTo, Stats: in.Stats}
 	if in.Stats != nil {
 		record.ScanID, record.BatchIndex, record.BatchCount = in.Stats.ScanID, in.Stats.BatchIndex, in.Stats.BatchCount
@@ -214,7 +218,7 @@ func (s *Service) DeliverMuseScan(ctx context.Context, in MuseDelivery) (MuseRec
 		// the jobs and this part's receipt; a conflicting part rolls all
 		// of it back. The attempt cursor (ScanEnd) is set by the store for
 		// every configured delivery, complete or not.
-		d.Merge = mergeMuseScan(in, receipt, postIDs, museFiltersHash(d.Keywords), d.Now)
+		d.Merge = mergeMuseScan(in, receipt, postIDs, museFiltersHash(d.Keywords), s.hosted.MuseIncremental, d.Now)
 	}
 	existing, err := s.st.CommitFBDelivery(ctx, d, check)
 	if err != nil {

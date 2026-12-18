@@ -60,25 +60,34 @@ export interface FBGroup {
 }
 /**
  * MuseGroupStatus is what the last Muse scan of a group did, as the board
- * shows it. Funnel counts are pointers: nil means unavailable (for example
- * only legacy heartbeats have reported), never zero-by-default.
+ * shows it. Counts are pointers: nil means unavailable (for example a
+ * pre-upgrade attempt whose outcome was never recorded, or a legacy
+ * heartbeat without funnel totals), never zero-by-default. FailureCategory
+ * is one of a small set of safe codes the board localizes; raw client error
+ * text is never stored or returned.
  */
 export interface MuseGroupStatus {
-  state: 'never_reported' | 'disabled' | 'paused' | 'pending' | 'overdue' | 'incomplete' | 'completed_no_recruitment' | 'all_seen' | 'all_filtered' | 'all_duplicate' | 'imported' | 'completed';
+  state: 'never_reported' | 'history_unknown' | 'disabled' | 'paused' | 'pending' | 'overdue' | 'incomplete' | 'completed_no_recruitment' | 'all_seen' | 'all_filtered' | 'all_duplicate' | 'imported' | 'completed';
   last_success_at?: string; // window end of the last complete scan
   last_attempt_at?: string;
   next_due_at?: string;
   coverage_end?: string;
   mode?: 'full' | 'incremental' | '';
   scan_from?: string;
-  new_jobs: number /* int */;
+  new_jobs?: number /* int */;
   discovered?: number /* int */;
   recruitment?: number /* int */;
   already_seen?: number /* int */;
-  submitted: number /* int */;
-  imported: number /* int */;
-  duplicate: number /* int */;
-  filtered: number /* int */;
+  submitted?: number /* int */;
+  imported?: number /* int */;
+  duplicate?: number /* int */;
+  filtered?: number /* int */;
+  failure_category?: 'rate_limited' | 'access_lost' | 'paging_incomplete' | 'network_error' | 'coverage_gap' | 'incremental_disabled' | 'filter_changed' | 'unknown' | '';
+  /**
+   * FailureReason is a deprecated alias of FailureCategory, kept so older
+   * board builds keep compiling against the API; it carries the same safe
+   * category code, never raw client text.
+   */
   failure_reason?: string;
   consecutive_failures: number /* int */;
   pending_received?: number /* int */;

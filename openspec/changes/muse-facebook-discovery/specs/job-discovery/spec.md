@@ -17,7 +17,7 @@ controls are added.
 - **THEN** the group shows completed/all-seen with the funnel
   discovered → recruitment → already seen → submitted → imported /
   duplicate / filtered, instead of an unexplained empty heartbeat
-- **AND** states distinguish never reported, disabled, paused, pending,
+- **AND** states distinguish never reported, history unknown, disabled, paused, pending,
   overdue, incomplete, no recruitment, all seen, all filtered, all
   duplicate and imported, in English and Vietnamese
 
@@ -25,8 +25,8 @@ controls are added.
 
 - **WHEN** the shared due time plus a 15-minute grace period passes with
   no new report, or a pending scan exceeds the grace period
-- **THEN** the group shows overdue with the sanitized failure reason and
-  consecutive failure count
+- **THEN** the group shows overdue with the localized safe failure
+  category (never raw client error text) and consecutive failure count
 - **AND** missing historical counts show as unavailable, not zero, and
   incremental counts are labelled as covering the scanned range
 

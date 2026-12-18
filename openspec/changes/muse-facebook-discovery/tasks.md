@@ -38,3 +38,18 @@
 - [ ] 5.2 Owner review of this change (including R-CRW11 cap question and
   archiving R-HST12-14 drafts) before any deploy.
 - [ ] 5.3 Rollout per runbook gates; watcher retirement separately.
+
+## 6. Owner review of da561d4 (seven regression checks)
+
+- [x] 6.1 Pre-upgrade groups show history unknown, not failed/zero counts.
+- [x] 6.2 One deterministic ordering rule for legacy and reported scans.
+- [x] 6.3 Safe failure categories; raw reason text dropped everywhere.
+- [x] 6.4 Gap/shortened-overlap/rollover/beyond-lookback recorded
+  incomplete with full recovery (short-overlap test reconciled with
+  R-HST16 and documented).
+- [x] 6.5 Rollout switch gates new incremental starts server-side;
+  committed retries and already-started multipart recovery defined.
+- [x] 6.6 Filter generation at scan start; drift requires stable full.
+- [x] 6.7 Validator enforces the actual `[scan_from, to)` interval.
+- [x] 6.8 R-CRW11 interpretation documented for owner confirmation;
+  201 submissions across 21 parts tested without truncation.
