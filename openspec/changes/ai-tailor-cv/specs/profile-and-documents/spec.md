@@ -1,0 +1,51 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: R-DOC06 Text is written by the user's AI
+braveduck MUST NOT call an AI to write CVs or emails, except under this
+narrow exception: BraveDuck MAY request CV suggestions from an explicitly
+configured provider when the user reviews the exact outgoing data and
+requests that action. Results SHALL require individual review before
+changing a draft; nothing is preselected and generation never mutates a
+CV, creates a version, or modifies the master from job tailoring. Briefs
+for CVs and application emails SHALL remain available both to an agent
+over MCP and as paste-ready text from the CLI (`braveduck cv <id>`,
+`braveduck draft <id>`), so any AI chat can do the writing. BraveDuck
+MUST never generate CV text in the background, send email, submit an
+application, or use this permission to write application emails. The
+feature SHALL be off by default; a configured key alone never enables
+it. Hosted access SHALL be owner-only for the pilot. Local keyword
+comparison in R-DOC10 remains local; any AI analysis is a separately
+initiated action.
+
+#### Scenario: CLI brief
+- **WHEN** the user runs `braveduck draft 12 --notes "mention my n8n work"`
+- **THEN** a brief including those notes is printed for the user's AI
+
+#### Scenario: Off by default
+- **WHEN** the feature switch is unset or 0, or only a key is configured
+- **THEN** no writing model is called and manual tools work unchanged
+
+#### Scenario: Explicit data review
+- **WHEN** the user opens AI Tailor CV
+- **THEN** the exact outgoing text, model, language and redactions are
+  shown, and only Send for suggestions makes a model request
+
+#### Scenario: No write on generation
+- **WHEN** suggestions return
+- **THEN** the draft, master and saved versions are unchanged until the
+  user explicitly applies selected suggestions
+
+#### Scenario: Unsupported claim
+- **WHEN** a suggestion adds a metric, tool or skill with no CV evidence
+- **THEN** it cannot be applied as a one-click edit
+
+#### Scenario: Stale inputs
+- **WHEN** the draft, job or version changed after preview
+- **THEN** stale suggestions are blocked and manual drafts stay recoverable
+
+#### Scenario: Unavailable provider
+- **WHEN** the provider is missing, disabled or failing
+- **THEN** a calm unavailable state offers Ask your AI and local checks,
+  with no automatic retry and no false logout
