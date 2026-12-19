@@ -537,8 +537,17 @@ func (s *Service) SetKeywords(ctx context.Context, sets keyword.Sets) (keyword.S
 
 // CrawlStatus reports per-source crawl health and today's find count.
 func (s *Service) CrawlStatus(ctx context.Context) (store.CrawlStatusView, error) {
-	v, err := s.st.CrawlStatus(ctx, s.now(), s.builtinSources())
+	now := s.now()
+	var muse *store.CrawlSource
+	if s.MuseOnly() {
+		row, err := s.museCrawlHealth(ctx, now)
+		if err != nil {
+			return store.CrawlStatusView{}, err
+		}
+		muse = &row
+	}
 	builtin := s.builtinSources()
+	v, err := s.st.CrawlStatusWithMuse(ctx, now, builtin, muse)
 	noTerms := s.noSearchTerms(ctx)
 	for i, src := range v.Sources {
 		v.Sources[i].Task = isTaskSource(src.Name)

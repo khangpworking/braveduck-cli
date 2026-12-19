@@ -39,6 +39,15 @@ func (s *Service) museConfigured() bool {
 	return s.hosted != nil && s.hosted.Owner && s.hosted.MuseConfig
 }
 
+// MuseOnly is an operator choice scoped to the configured owner.
+func (s *Service) MuseOnly() bool {
+	return s.museConfigured() && s.hosted.MuseOnly
+}
+
+func (s *Service) musePublic(g FBGroup, now time.Time) bool {
+	return g.Visibility == FBPublic && (!s.MuseOnly() || g.FreshPublicCheck(now))
+}
+
 func (s *Service) museMinutes(ctx context.Context) (int, error) {
 	schedules, err := s.st.CrawlSchedules(ctx)
 	if err != nil {
@@ -108,7 +117,7 @@ func (s *Service) MuseFacebookConfig(ctx context.Context) (MuseConfig, error) {
 	}
 	now := s.now().In(time.FixedZone("ICT", 7*3600))
 	for _, g := range groups {
-		if g.Paused || g.Visibility != FBPublic || g.Key == "." || g.Key == ".." {
+		if g.Paused || !s.musePublic(g, now) || g.Key == "." || g.Key == ".." {
 			continue
 		}
 		state, err := s.museState(ctx, g.Key, MuseGroup)

@@ -98,6 +98,7 @@ type Options struct {
 	MuseKeyHashFile string
 	MuseLive        bool
 	MuseConfig      bool
+	MuseOnly        bool // stop scheduled watcher discovery for the owner only
 	// MuseIncremental is the server-side rollout switch for incremental
 	// scans (requires MuseConfig). Off: every scan is full.
 	MuseIncremental bool
@@ -139,6 +140,8 @@ var validUser = regexp.MustCompile(`^[a-z0-9][a-z0-9._@-]{0,63}$`)
 func New(ctx context.Context, opts Options) (*Server, error) {
 	viaAccess := opts.AccessTeam != "" || opts.AccessAUD != ""
 	switch {
+	case opts.MuseOnly && !opts.MuseConfig:
+		return nil, errors.New("hosted: --muse-only requires --muse-config")
 	case opts.MuseIncremental && !opts.MuseConfig:
 		return nil, errors.New("hosted: --muse-incremental requires --muse-config")
 	case opts.MuseConfig && !opts.MuseLive:
@@ -382,7 +385,7 @@ func (s *Server) open(name string) (*tenant, error) {
 	svc := service.New(st)
 	svc.SetDataDir(dir)
 	owner := name == strings.ToLower(strings.TrimSpace(s.opts.Owner))
-	svc.SetHosted(service.HostedInfo{User: name, LogoutURL: s.opts.LogoutURL, Owner: owner, MuseConfig: owner && s.opts.MuseConfig, MuseIncremental: owner && s.opts.MuseIncremental})
+	svc.SetHosted(service.HostedInfo{User: name, LogoutURL: s.opts.LogoutURL, Owner: owner, MuseConfig: owner && s.opts.MuseConfig, MuseOnly: owner && s.opts.MuseOnly, MuseIncremental: owner && s.opts.MuseIncremental})
 	svc.SetJevDailyLimit(s.opts.JevDaily)
 	svc.SetMaxJobs(s.opts.MaxJobs)
 	svc.SetFBWatcher(s.opts.FBWatcher)

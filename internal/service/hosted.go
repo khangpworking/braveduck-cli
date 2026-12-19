@@ -27,6 +27,7 @@ type HostedInfo struct {
 	// files by path) stays on for them.
 	Owner      bool `json:"owner,omitempty"`
 	MuseConfig bool `json:"-"`
+	MuseOnly   bool `json:"-"`
 	// MuseIncremental is the server-side rollout switch for incremental
 	// Facebook scans; off means every scan is a full 24-hour scan.
 	MuseIncremental bool `json:"-"`

@@ -137,7 +137,7 @@ func (s *Service) DeliverMuseScan(ctx context.Context, in MuseDelivery) (MuseRec
 	if err != nil {
 		return zero, err
 	}
-	if !ok || g.Visibility != FBPublic || g.Paused {
+	if !ok || !s.musePublic(g, receivedAt) || g.Paused {
 		return zero, ErrMuseBlocked
 	}
 	off, on, err := s.museSource(ctx)
@@ -239,6 +239,10 @@ func (s *Service) DeliverMuseScan(ctx context.Context, in MuseDelivery) (MuseRec
 			}
 			return true
 		}
+	}
+	if s.MuseOnly() {
+		// Check again after any slow lead checks, inside the write transaction.
+		d.VerifyPublicAt = s.now()
 	}
 	d.Now = receivedAt
 	record := museRecord{GroupID: group, Digest: digest, ReceivedAt: d.Now, FailureCategory: failureCategoryOf(in), Receipt: receipt,

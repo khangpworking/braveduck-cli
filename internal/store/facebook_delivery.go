@@ -17,21 +17,29 @@ var ErrDeliveryChanged = errors.New("Facebook delivery conditions changed")
 // FBDelivery describes the inputs used to prepare jobs outside the write lock.
 // The receipt is small, namespaced board metadata. It contains no post text.
 type FBDelivery struct {
-	Group         string
-	ScanEnd       time.Time
-	Keywords      keyword.Sets
-	SourceSetting string
-	SourceValue   string
-	Jobs          []jobs.Job
-	Limit         int
-	Now           time.Time
-	ReceiptKey    string
-	Receipt       string
+	Group          string
+	ScanEnd        time.Time
+	VerifyPublicAt time.Time
+	Keywords       keyword.Sets
+	SourceSetting  string
+	SourceValue    string
+	Jobs           []jobs.Job
+	Limit          int
+	Now            time.Time
+	ReceiptKey     string
+	Receipt        string
 	// Merge, when set, runs inside the delivery transaction after the
 	// receipt is reserved: get reads settings as the transaction sees
 	// them and the returned settings are written in the same transaction.
 	// An error rolls the whole delivery back (jobs, receipt and state).
 	Merge func(get func(key string) (string, bool, error)) (map[string]string, error)
+}
+
+// FreshPublicCheck requires a positive observation within the last day.
+// Missing, malformed and future timestamps cannot authorize delivery.
+func (g FBGroup) FreshPublicCheck(now time.Time) bool {
+	at, err := time.Parse(time.RFC3339, g.CheckedAt)
+	return err == nil && !at.After(now) && now.Sub(at) < 24*time.Hour
 }
 
 // CommitFBDelivery stores the jobs and receipt together. Reserving the receipt
@@ -63,6 +71,15 @@ func (s *Store) CommitFBDelivery(ctx context.Context, d FBDelivery, checkDuplica
 	}
 	if !enabled {
 		return "", ErrDeliveryChanged
+	}
+	if !d.VerifyPublicAt.IsZero() {
+		var g FBGroup
+		if err := tx.QueryRowContext(ctx, "SELECT checked_at FROM fb_groups WHERE group_key=?", d.Group).Scan(&g.CheckedAt); err != nil {
+			return "", err
+		}
+		if !g.FreshPublicCheck(d.VerifyPublicAt) {
+			return "", ErrDeliveryChanged
+		}
 	}
 	if !d.ScanEnd.IsZero() {
 		var disabled bool

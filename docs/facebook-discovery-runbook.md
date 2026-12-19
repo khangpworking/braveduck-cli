@@ -265,6 +265,32 @@ to exhaustion (early stop demonstrably misses posts).
    approval, disable redundant scheduled discovery for the covered scope
    behind a reversible switch and monitor the next full cycle.
 
+## Owner discovery switch
+
+The hosted server accepts `--muse-only` or `BRAVEDUCK_MUSE_ONLY=1` with
+`--muse-config`, live delivery and the authenticated scanner listener.
+The default is off. Deploy a compatible watcher before enabling it.
+Keep the single Facebook interval and full 24-hour window.
+
+- Stop the worker, restart BraveDuck with the switch, check authenticated
+  `GET /groups` on the scanner listener, then start the worker. An
+  owner-only group must carry `visibility_only: true`. Other followers
+  still get scans. Watcher posts and health updates skip the owner even
+  when a shared group needs discovery or a request is already in flight.
+- Keep the HTTP reader for pasted links and new groups. Keep the worker
+  for public/private checks. It refreshes at 20 hours. BraveDuck blocks
+  discovery and new deliveries if a positive public check is absent,
+  future-dated or 24 hours old. Committed receipts remain replayable.
+- Check the board and the aggregate `X-BraveDuck-Muse-Health` response
+  header on authenticated `GET /groups`. Kuma combines that signal with
+  worker errors. A successful visibility check cannot clear an overdue
+  Muse scan. Inspect the next four slots, receipts, IDs and any missing
+  groups. Restore legacy delivery on loss of coverage.
+- To resume watcher discovery, stop the worker, remove the switch,
+  reload service configuration, restart BraveDuck and start the worker.
+  Confirm that owner groups no longer carry the flag. Preserve seen lists,
+  boundaries, receipts and the existing Muse schedule.
+
 ## Rollback
 
 - Incremental → full: remove `--muse-incremental`, restart. No data

@@ -44,6 +44,7 @@ func cmdServeHosted(ctx context.Context, args []string) error {
 	museHash := fs.String("muse-key-hash-file", "", "SHA-256 digest file enabling the owner’s Muse connector at /mcp/muse")
 	museLive := fs.Bool("muse-live", false, "allow verified public group imports to the owner board (default dry-run only)")
 	museConfig := fs.Bool("muse-config", false, "share the owner’s Facebook scan settings and accept followed public groups (requires --muse-live)")
+	museOnly := fs.Bool("muse-only", os.Getenv("BRAVEDUCK_MUSE_ONLY") == "1", "use only Muse for owner Facebook discovery, keeping visibility checks (requires --muse-config and --scanner-addr)")
 	museIncremental := fs.Bool("muse-incremental", false, "allow incremental Facebook scans from proven coverage (requires --muse-config; off means full scans)")
 	scannerAddr := fs.String("scanner-addr", "", "listen address for the Facebook scanner (fb-watcher); off when empty — never expose it publicly")
 	scannerKeyFile := fs.String("scanner-key-file", "", "file holding the scanner's key (required with --scanner-addr)")
@@ -65,6 +66,9 @@ func cmdServeHosted(ctx context.Context, args []string) error {
 		secret = strings.TrimSpace(string(b))
 	}
 	viaAccess := *accessTeam != "" || *accessAUD != ""
+	if *museOnly && *scannerAddr == "" {
+		return errors.New("--muse-only requires --scanner-addr for visibility checks")
+	}
 	if secret == "" && !viaAccess {
 		return errors.New("a shared server needs the proxy secret (--proxy-secret-file FILE or $BRAVEDUCK_PROXY_SECRET), or Cloudflare Access (--access-team and --access-aud)")
 	}
@@ -79,7 +83,7 @@ func cmdServeHosted(ctx context.Context, args []string) error {
 	srvCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	h, err := hosted.New(srvCtx, hosted.Options{
-		MuseKeyHashFile: *museHash, MuseLive: *museLive, MuseConfig: *museConfig, MuseIncremental: *museIncremental,
+		MuseKeyHashFile: *museHash, MuseLive: *museLive, MuseConfig: *museConfig, MuseOnly: *museOnly, MuseIncremental: *museIncremental,
 		Dir: *users, UserHeader: *header, Secret: secret,
 		MaxUsers: *maxUsers, LogoutURL: *logout, JevDaily: *jevDaily, MaxJobs: *maxJobs, UsersFile: *usersFile, Tick: time.Minute,
 		AccessTeam: *accessTeam, AccessAUD: *accessAUD, FBWatcher: fbw, Owner: *owner, Companies: company.New(),

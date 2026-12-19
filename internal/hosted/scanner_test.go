@@ -137,3 +137,89 @@ func TestScannerAPI(t *testing.T) {
 		t.Fatalf("carol got a private group's posts: %q", c)
 	}
 }
+
+func TestScannerVisibilityOnlyAndSharedGroup(t *testing.T) {
+	s := newServer(t, t.TempDir(), 5)
+	ctx := t.Context()
+	h := s.Scanner(scannerKey)
+	link := "https://www.facebook.com/groups/123456789/"
+	follow := func(user string) *service.Service {
+		tn, err := s.user(user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc := tn.svc
+		if _, _, err := svc.FollowGroup(ctx, link); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.SetKeywords(ctx, keyword.Sets{"search_queries": {"n8n"}}); err != nil {
+			t.Fatal(err)
+		}
+		svc.SetLeadCheck(ctx, "facebook", false)
+		return svc
+	}
+	alice := follow("alice")
+	alice.SetHosted(service.HostedInfo{Owner: true, MuseConfig: true, MuseOnly: true})
+	assertMode := func(only bool) {
+		t.Helper()
+		code, body := scan(t, h, scannerKey, "GET", "/groups", "")
+		var groups []ScanGroup
+		if code != 200 || json.Unmarshal([]byte(body), &groups) != nil || len(groups) != 1 || groups[0].VisibilityOnly != only {
+			t.Fatalf("mode %v got %s", only, body)
+		}
+	}
+	status := func() {
+		code, body := scan(t, h, scannerKey, "POST", "/groups/123456789/status", `{"visibility":"public","name":"Test"}`)
+		if code != 200 {
+			t.Fatal(body)
+		}
+	}
+	send := func() {
+		code, body := scan(t, h, scannerKey, "POST", "/groups/123456789/posts", `{"posts":[{"url":"https://www.facebook.com/groups/123456789/posts/9876/","text":"Hiring n8n developer"}]}`)
+		if code != 200 {
+			t.Fatal(body)
+		}
+	}
+	checkHealth := func(want string) {
+		t.Helper()
+		req := httptest.NewRequest("GET", "/groups", nil)
+		req.Header.Set("Authorization", "Bearer "+scannerKey)
+		res := httptest.NewRecorder()
+		h.ServeHTTP(res, req)
+		if got := res.Header().Get("X-BraveDuck-Muse-Health"); got != want {
+			t.Fatalf("monitor header %q, want %q", got, want)
+		}
+	}
+	assertMode(true)
+	status()
+	checkHealth("ok")
+	if cfg, err := alice.MuseFacebookConfig(ctx); err != nil || !cfg.Enabled {
+		t.Fatalf("visibility not propagated %v %v", cfg, err)
+	}
+	send()
+	bob := follow("bob")
+	assertMode(false)
+	status()
+	send()
+	if jobs, _ := alice.ListJobs(ctx, service.ListFilter{}); len(jobs) != 0 {
+		t.Fatal("watcher reached Muse board")
+	}
+	if jobs, _ := bob.ListJobs(ctx, service.ListFilter{}); len(jobs) != 1 {
+		t.Fatal("watcher skipped shared follower")
+	}
+	_, body := scan(t, h, scannerKey, "POST", "/health", `{"ok":false,"error":"legacy failure"}`)
+	if !strings.Contains(body, `"boards":1`) {
+		t.Fatal(body)
+	}
+	if _, err := bob.PauseGroup(ctx, "123456789", true); err != nil {
+		t.Fatal(err)
+	}
+	assertMode(true)
+	alice.SetHosted(service.HostedInfo{Owner: true, MuseConfig: true})
+	assertMode(false)
+	checkHealth("")
+	send()
+	if jobs, _ := alice.ListJobs(ctx, service.ListFilter{}); len(jobs) != 1 {
+		t.Fatal("rollback did not restore discovery")
+	}
+}

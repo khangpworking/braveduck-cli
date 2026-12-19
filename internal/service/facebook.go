@@ -127,6 +127,9 @@ func (s *Service) FBGroups(ctx context.Context) ([]FBGroup, error) {
 	enabled := sourceOn && minutes > 0 && len(facebookTerms(sets)) > 0
 	now := s.now()
 	for i := range groups {
+		if groups[i].Visibility == FBPublic && !s.musePublic(groups[i], now) {
+			groups[i].Visibility = FBChecking
+		}
 		state, err := s.museState(ctx, groups[i].Key, MuseGroup)
 		if err != nil {
 			continue

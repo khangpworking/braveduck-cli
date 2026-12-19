@@ -24,11 +24,12 @@ import (
 
 // ScanGroup is one group to scan.
 type ScanGroup struct {
-	Key        string `json:"key"`
-	URL        string `json:"url"`
-	Visibility string `json:"visibility"` // the latest anyone's board recorded
-	CheckedAt  string `json:"checked_at"`
-	Followers  int    `json:"followers"`
+	Key            string `json:"key"`
+	URL            string `json:"url"`
+	Visibility     string `json:"visibility"` // the latest anyone's board recorded
+	CheckedAt      string `json:"checked_at"`
+	Followers      int    `json:"followers"`
+	VisibilityOnly bool   `json:"visibility_only,omitempty"`
 }
 
 // Scanner returns the scanner API, answering only requests that carry key.
@@ -64,6 +65,13 @@ func (s *Server) scanGroups(w http.ResponseWriter, r *http.Request) {
 	byKey := map[string]*ScanGroup{}
 	var order []string
 	for _, t := range s.tenants() {
+		if t.svc.MuseOnly() {
+			health := "ok"
+			if !t.svc.MuseHealthy(r.Context()) {
+				health = "unhealthy"
+			}
+			w.Header().Set("X-BraveDuck-Muse-Health", health)
+		}
 		if !t.svc.SourceOn(r.Context(), "facebook") {
 			continue // this board turned Facebook off
 		}
@@ -77,12 +85,19 @@ func (s *Server) scanGroups(w http.ResponseWriter, r *http.Request) {
 			}
 			sg, ok := byKey[g.Key]
 			if !ok {
-				sg = &ScanGroup{Key: g.Key, URL: g.URL, Visibility: g.Visibility, CheckedAt: g.CheckedAt}
+				sg = &ScanGroup{VisibilityOnly: true, Key: g.Key, URL: g.URL, Visibility: g.Visibility, CheckedAt: g.CheckedAt}
 				byKey[g.Key] = sg
 				order = append(order, g.Key)
 			}
+			// Never reveal which board needs discovery. A shared group
+			// still needs a feed read if any active follower depends on it.
+			sg.VisibilityOnly = sg.VisibilityOnly && t.svc.MuseOnly()
 			sg.Followers++
-			if g.CheckedAt > sg.CheckedAt {
+			if g.Visibility == service.FBChecking {
+				// A new or expired check on one board must not be masked
+				// by a more recent cached answer on another.
+				sg.Visibility, sg.CheckedAt = service.FBChecking, ""
+			} else if sg.Visibility != service.FBChecking && g.CheckedAt > sg.CheckedAt {
 				sg.Visibility, sg.CheckedAt = g.Visibility, g.CheckedAt
 			}
 		}
@@ -128,6 +143,9 @@ func (s *Server) scanPosts(w http.ResponseWriter, r *http.Request) {
 	key := strings.ToLower(r.PathValue("key"))
 	added, boards := 0, 0
 	for _, t := range s.tenants() {
+		if t.svc.MuseOnly() {
+			continue
+		}
 		n, err := t.svc.IngestGroupPosts(r.Context(), key, in.Posts)
 		if errors.Is(err, service.ErrGroupNotPublic) {
 			continue // not following it, or not a public group
@@ -161,7 +179,7 @@ func (s *Server) scanHealth(w http.ResponseWriter, r *http.Request) {
 	}
 	boards := 0
 	for _, t := range s.tenants() {
-		if !t.svc.SourceOn(r.Context(), "facebook") {
+		if t.svc.MuseOnly() || !t.svc.SourceOn(r.Context(), "facebook") {
 			continue
 		}
 		gs, err := t.svc.FBGroups(r.Context())
