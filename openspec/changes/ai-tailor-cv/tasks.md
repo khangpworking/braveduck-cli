@@ -24,8 +24,10 @@
       routes, editor integration, runbook/attribution, rollback
       rehearsal (synthetic tests only, feature off by default)
 - [x] T01-T15 acceptance with fake provider + real browser/PDF tests
-- [ ] Synthetic provider smoke against live CLIProxy: PENDING, no
-      CLIPROXY_API_KEY available to the implementing agent on
-      2026-12-20 (endpoint reachable, HTTP 401 without key); adapter
-      verified against a recording fake HTTP server instead
+- [x] Synthetic provider smoke against live CLIProxy: PASS 10/10 on
+      e57691d (cvassist-prompt-2, gpt-6.1-sol; eight confirmed API
+      calls, one direct adapter empty-evidence probe, one key-unset
+      fallback; fictional data only). HTTP smoke is distinct from the
+      full browser cancellation/language and service freshness race
+      regressions added after the e57691d owner review.
 - [ ] Separate owner deployment decision (never implied by this draft)

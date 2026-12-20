@@ -79,6 +79,36 @@ export async function fingerprint(text: string): Promise<string> {
  * original text); a stale or ambiguous target rejects the whole batch
  * and the original stays intact. Returns the new document.
  */
+const codePoints = (v: string) => [...v].length
+
+// Mirror the Go cvdoc bounds for the fields a suggestion can write,
+// plus the 100,000 code point document total, so an unsavable batch
+// (including user-edited wording) is rejected before edit() is
+// called and the prior draft/history/autosaver stay untouched.
+function validateAppliedDocument(doc: CVDocument): void {
+  const check = (name: string, v: string, max: number) => {
+    if (codePoints(v) > max || v.includes('\0')) {
+      throw new Error(`${name} is over ${max} characters`)
+    }
+  }
+  check('headline', doc.basics.headline, 300)
+  check('summary', doc.basics.summary, 8000)
+  let total = codePoints(doc.basics.name) + codePoints(doc.basics.summary)
+  for (const sec of doc.sections) {
+    for (const it of sec.items) {
+      check('summary', it.summary, 8000)
+      total += codePoints(it.title) + codePoints(it.subtitle) +
+        codePoints(it.location) + codePoints(it.start) + codePoints(it.end) +
+        codePoints(it.url) + codePoints(it.summary)
+      for (const bl of it.bullets) {
+        check('bullet', bl, 4000)
+        total += codePoints(bl)
+      }
+    }
+  }
+  if (total > 100_000) throw new Error('the CV is over 100000 characters')
+}
+
 export function applyAssistSuggestions(
   doc: CVDocument,
   selected: ReviewSuggestion[],
@@ -112,5 +142,6 @@ export function applyAssistSuggestions(
       throw new Error('stale')
     }
   }
+  validateAppliedDocument(next)
   return next
 }

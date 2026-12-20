@@ -86,6 +86,7 @@ export function CVAssistPanel({
       abort.current?.abort()
       const ctl = new AbortController()
       abort.current = ctl
+      const languageAtStart = language
       setPhase('preparing')
       setError('')
       setResult(null)
@@ -101,7 +102,7 @@ export function CVAssistPanel({
           jobId,
           {
             action: nextAction,
-            language,
+            language: languageAtStart,
             source,
             document: saved.document,
             revision: saved.revision,
@@ -194,6 +195,7 @@ export function CVAssistPanel({
         <select
           className="h-11 rounded-lg border bg-background px-3"
           value={language}
+          disabled={phase !== 'idle' && phase !== 'failed'}
           aria-label={t('Suggestion language')}
           onChange={(e) => setLanguage(e.target.value as AssistLanguage)}
         >
@@ -229,6 +231,9 @@ export function CVAssistPanel({
 
       {phase === 'preview' && preview && (
         <div className="space-y-3">
+          <p className="text-sm">
+            {t('Suggestion language')}: {preview.language === 'vi' ? 'Tiếng Việt' : preview.language === 'en' ? 'English' : t('Keep each passage language')}
+          </p>
           <p className="text-sm">
             {t('Review exactly what will be sent. The gateway runs on this machine, but the selected provider may process this text externally. Remove anything you do not want to send.')}
           </p>

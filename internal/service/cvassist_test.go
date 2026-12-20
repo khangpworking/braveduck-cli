@@ -476,3 +476,88 @@ func TestCVAssistBriefsUnchanged(t *testing.T) { // T14
 		t.Fatalf("brief = %+v, %v", brief, err)
 	}
 }
+
+// Regression (e57691d owner review): inputs changed during the
+// provider call return 409 with zero suggestions; an unsavable
+// headline is never offered as applicable.
+type freshnessProvider func(context.Context, cvassist.Request) (cvassist.Result, error)
+
+func (p freshnessProvider) Suggest(ctx context.Context, req cvassist.Request) (cvassist.Result, error) {
+	return p(ctx, req)
+}
+
+func TestCVAssistFreshnessAfterDispatch(t *testing.T) {
+	for _, mode := range []string{"control", "job", "draft", "headline"} {
+		t.Run(mode, func(t *testing.T) {
+			s, id, doc := aiSvc(t)
+			ctx := t.Context()
+			s.SetCVAssistProvider(freshnessProvider(func(ctx context.Context, r cvassist.Request) (cvassist.Result, error) {
+				if mode == "job" {
+					j, e := s.GetJob(ctx, id)
+					if e != nil {
+						t.Fatal(e)
+					}
+					j.FullJD = "Completely different posting for a Go developer."
+					if e = s.st.Update(ctx, j, time.Now()); e != nil {
+						t.Fatal(e)
+					}
+					read, e := s.GetJob(ctx, id)
+					if e != nil || read.FullJD != j.FullJD {
+						t.Fatal("test setup failed")
+					}
+				}
+				if mode == "draft" {
+					doc.Basics.Summary = "A different edit from the second tab."
+					if _, e := s.SaveJobCVDraft(ctx, id, doc, 1); e != nil {
+						t.Fatal(e)
+					}
+				}
+				out := cvassist.Result{SchemaVersion: 1, Requirements: []cvassist.Requirement{}, Questions: []cvassist.Question{}, Findings: []cvassist.Finding{}, Suggestions: []cvassist.Suggestion{}}
+				target := ""
+				ref := ""
+				for k, b := range r.Projection.Targets {
+					if b.Kind == cvassist.TargetHeadline {
+						target = k
+					}
+				}
+				for k, txt := range r.Projection.Evidence.CV {
+					if txt == doc.Basics.Headline {
+						ref = k
+					}
+				}
+				if target == "" || ref == "" {
+					t.Fatal("fixture needs a headline")
+				}
+				text := "Automation engineer"
+				if mode == "headline" {
+					text = strings.Repeat("automation ", 29)
+				}
+				out.Suggestions = append(out.Suggestions, cvassist.Suggestion{TargetRef: target, Replacement: text, Reason: "Shorter", CVRefs: []string{ref}, JobRefs: []string{}})
+				return out, nil
+			}), "")
+			p, e := s.CVAssistPreviewFor(ctx, id, aiPreviewReq(doc))
+			if e != nil {
+				t.Fatal(e)
+			}
+			out, e := s.CVAssistSuggest(ctx, id, p.PreviewID, true)
+			switch mode {
+			case "control":
+				if e != nil || len(out.Suggestions) != 1 {
+					t.Fatalf("control failed %v", e)
+				}
+			case "job", "draft":
+				var ai *AIError
+				if !errors.As(e, &ai) || ai.Status != 409 || len(out.Suggestions) > 0 {
+					t.Errorf("input changed during provider call, expected 409 without suggestions; got %v and %d suggestions", e, len(out.Suggestions))
+				}
+			case "headline":
+				if len(out.Suggestions) > 0 {
+					doc.Basics.Headline = out.Suggestions[0].Replacement
+					if err := doc.Validate(); err != nil {
+						t.Errorf("offered an invalid headline: %v", err)
+					}
+				}
+			}
+		})
+	}
+}

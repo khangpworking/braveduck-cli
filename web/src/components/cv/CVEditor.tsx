@@ -204,10 +204,16 @@ function EditorBody({ job, close, registerClose }: {
       return null
     }
     const genAtStart = contentGen.current
-    saverNow.edit(docRef.current)
+    // Flush only genuinely pending edits. A clean document (including
+    // an untouched seed at revision 0) must not be written by preview:
+    // no PUT, no revision bump, no draft created on cancel.
+    if (saverNow.state === 'saved') {
+      return { document: docRef.current, revision: saverNow.revision }
+    }
+    const stateNow = () => saverNow.state
     let ok = await saverNow.flush()
-    while (ok && saverNow.state !== 'saved') ok = await saverNow.flush()
-    if (!ok || saverNow.state !== 'saved') {
+    while (ok && stateNow() !== 'saved') ok = await saverNow.flush()
+    if (!ok || stateNow() !== 'saved') {
       toast.error(t('Save the draft first, then request suggestions.'))
       return null
     }

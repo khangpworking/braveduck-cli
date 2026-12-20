@@ -500,6 +500,23 @@ func (s *Service) CVAssistSuggest(ctx context.Context, jobID int64, previewID st
 	if err != nil {
 		return CVAssistResult{}, mapProviderError(ctx, err)
 	}
+	// Recheck freshness after the provider returns: the CV, draft
+	// revision, current version or JD may have changed during the
+	// call (another tab, a job edit). Stale input returns 409 with
+	// zero suggestions; the single quota charge stands.
+	if !s.OnOwnComputer() {
+		return CVAssistResult{}, aiErr("forbidden", 403, "AI Tailor CV is owner-only in this pilot; your existing tools are unchanged")
+	}
+	stateAfter, jdAfter, err := s.resolveCVAssistDoc(ctx, rec.scope, jobID, req)
+	if err != nil {
+		return CVAssistResult{}, err
+	}
+	if cvassist.DocumentFingerprint(stateAfter.Document) != rec.docFingerprint ||
+		cvassist.Fingerprint(jdAfter) != rec.jdFingerprint ||
+		stateAfter.Revision != rec.revision ||
+		stateAfter.CurrentVersion != rec.currentVersion {
+		return CVAssistResult{}, aiErr("stale", 409, "the CV or job changed while suggestions were being prepared; preview again")
+	}
 	part, err := cvassist.PartitionResult(result, rec.projection.Evidence,
 		rec.scope == cvassist.ScopeMaster)
 	if err != nil {
@@ -524,7 +541,23 @@ func (s *Service) CVAssistSuggest(ctx context.Context, jobID int64, previewID st
 			Excerpt: ev.Job[r.JobRef], Evidence: evidence,
 		})
 	}
+	// Guard field bounds before offering a one-click replacement: a
+	// suggestion (or the combined accepted batch) that Document
+	// validation would reject is never offered as applicable; it
+	// becomes a question for human review instead.
+	applicable := []cvassist.Suggestion{}
 	for _, sug := range part.Applicable {
+		candidate := append(append([]cvassist.Suggestion{}, applicable...), sug)
+		if _, err := cvassist.ApplySuggestions(rec.doc, rec.projection.Targets, candidate); err != nil {
+			out.Questions = append(out.Questions, CVAssistNote{
+				Ref:  sug.TargetRef,
+				Text: "A proposed replacement was too long to save in this field, so it was not offered as a one-click edit. Shorten it manually if you want to use the idea.",
+			})
+			continue
+		}
+		applicable = candidate
+	}
+	for _, sug := range applicable {
 		evidence := []string{}
 		for _, ref := range sug.CVRefs {
 			evidence = append(evidence, ev.CV[ref])
