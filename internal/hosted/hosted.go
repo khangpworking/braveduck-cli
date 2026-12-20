@@ -387,6 +387,11 @@ func (s *Server) open(name string) (*tenant, error) {
 	owner := name == strings.ToLower(strings.TrimSpace(s.opts.Owner))
 	svc.SetHosted(service.HostedInfo{User: name, LogoutURL: s.opts.LogoutURL, Owner: owner, MuseConfig: owner && s.opts.MuseConfig, MuseOnly: owner && s.opts.MuseOnly, MuseIncremental: owner && s.opts.MuseIncremental})
 	svc.SetJevDailyLimit(s.opts.JevDaily)
+	if owner {
+		// AI Tailor CV pilot is owner-only; non-owner services never
+		// receive the provider configuration.
+		svc.ConfigureCVAssistFromEnv()
+	}
 	svc.SetMaxJobs(s.opts.MaxJobs)
 	svc.SetFBWatcher(s.opts.FBWatcher)
 	if s.opts.Companies != nil {

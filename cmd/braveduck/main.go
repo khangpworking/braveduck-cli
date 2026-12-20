@@ -172,6 +172,9 @@ func run(args []string) error {
 	ctx := context.Background()
 	svc := service.New(st)
 	svc.SetDataDir(filepath.Dir(resolved))
+	// AI Tailor CV: off unless BRAVEDUCK_CV_AI_ENABLED=1 with a key;
+	// a key alone never enables it (R-DOC06 exception, 2026-12-20).
+	svc.ConfigureCVAssistFromEnv()
 	if fbw, err := fbwatcher.FromEnv(); err != nil {
 		fmt.Fprintln(os.Stderr, "braveduck: fb-watcher is off:", err)
 	} else {

@@ -26,6 +26,9 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Body, Footer, Loading, Problem, Win, useErr } from '@/components/settings/parts'
+import { CVAssistPanel, type AssistExternalRequest } from './CVAssistPanel'
+import { applyAssistSuggestions, fingerprint } from '@/lib/cvAssist'
+import type { ReviewSuggestion } from '@/lib/cvAssistReview'
 
 export interface CVEditorProps {
   open: boolean
@@ -81,6 +84,7 @@ function EditorBody({ job, close, registerClose }: {
   const [committedUnknown, setCommittedUnknown] = useState(false)
   const [jsonImport, setJsonImport] = useState<{ document: CVDocument; fileName: string } | null>(null)
   const [jsonError, setJsonError] = useState('')
+  const [aiRequest, setAiRequest] = useState<AssistExternalRequest | null>(null)
   const jsonFile = useRef<HTMLInputElement | null>(null)
   const history = useRef(new History())
   const saver = useRef<Autosaver | null>(null)
@@ -189,6 +193,42 @@ function EditorBody({ job, close, registerClose }: {
     applyDoc(next)
   }
   const patch = (fn: (d: CVDocument) => CVDocument) => doc && edit(fn(structuredClone(doc)))
+
+  // AI Tailor CV: flush autosave first and bind to the acknowledged
+  // revision; edits during the flush stop the preview for re-review.
+  const ensureSavedForAI = async (): Promise<{ document: CVDocument; revision: number } | null> => {
+    const saverNow = saver.current
+    if (!docRef.current || !saverNow) return null
+    if (saverNow.state === 'conflict') {
+      toast.error(t('This CV was changed in another tab or by your AI. Reload to see the saved copy, or download yours first.'))
+      return null
+    }
+    const genAtStart = contentGen.current
+    saverNow.edit(docRef.current)
+    let ok = await saverNow.flush()
+    while (ok && saverNow.state !== 'saved') ok = await saverNow.flush()
+    if (!ok || saverNow.state !== 'saved') {
+      toast.error(t('Save the draft first, then request suggestions.'))
+      return null
+    }
+    if (contentGen.current !== genAtStart || !docRef.current) {
+      toast.error(t('The CV changed while saving. Review the new content, then request suggestions again.'))
+      return null
+    }
+    return { document: docRef.current, revision: saverNow.revision }
+  }
+
+  // Apply selected AI suggestions as one edit: one undo restores the
+  // whole previous document. Stale targets reject the batch intact.
+  const applyAISelected = (selected: ReviewSuggestion[]): boolean => {
+    if (!docRef.current || savingVersion.current) return false
+    try {
+      edit(applyAssistSuggestions(docRef.current, selected))
+      return true
+    } catch {
+      return false
+    }
+  }
 
   // The one way out, for the x button, Escape, outside clicks and the
   // footer Close button alike: wait for the save to land, and only if it
@@ -465,6 +505,17 @@ function EditorBody({ job, close, registerClose }: {
         )}
         {pages > 2 && <Problem>{t('This looks like about {n} pages. Consider trimming it.', { n: pages })}</Problem>}
 
+        <div className="mt-4">
+          <CVAssistPanel
+            jobId={job?.id}
+            source={job ? (state.exists ? 'job_draft' : (source ?? 'master')) : 'master'}
+            contentGen={contentGen.current}
+            ensureSaved={ensureSavedForAI}
+            onApplySelected={applyAISelected}
+            externalRequest={aiRequest}
+          />
+        </div>
+
         <div className="grid gap-5 lg:grid-cols-2">
           <div className={pane === 'preview' ? 'hidden lg:block' : ''}>
             <BasicsForm doc={doc} patch={patch} />
@@ -519,6 +570,27 @@ function EditorBody({ job, close, registerClose }: {
                       <Textarea value={it.bullets.join('\n')} className="min-h-20"
                         onChange={e => patch(d => { d.sections[si].items[ii].bullets = e.target.value.split('\n'); return d })} />
                     </label>
+                    {s.visible && it.visible && it.bullets.some(b => b.trim() !== '') && (
+                      <div className="flex flex-wrap gap-1">
+                        {it.bullets.map((b, bi) => b.trim() === '' ? null : (
+                          <Button key={bi} variant="ghost" className="h-9"
+                            aria-label={`${t('Improve bullet')} ${bi + 1}`}
+                            onClick={async () => {
+                              setAiRequest({
+                                action: 'improve_bullet',
+                                nonce: Date.now(),
+                                bulletTarget: {
+                                  target_ref: 'T1', kind: 'bullet',
+                                  section_id: s.id, item_id: it.id, bullet_index: bi,
+                                  original_fingerprint: await fingerprint(b),
+                                },
+                              })
+                            }}>
+                            {t('Improve bullet')} {bi + 1}
+                          </Button>
+                        ))}
+                      </div>
+                    )}
                     <div className="flex flex-wrap gap-1">
                       <Button variant="ghost" size="icon" aria-label={t('Move item up')} disabled={ii === 0}
                         onClick={() => patch(d => { d.sections[si].items = move(d.sections[si].items, ii, -1); return d })}><ArrowUp /></Button>

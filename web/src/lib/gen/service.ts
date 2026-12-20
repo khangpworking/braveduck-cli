@@ -2,6 +2,7 @@
 import type * as jobs from './jobs'
 import type * as store from './store'
 import type * as cvdoc from './cvdoc'
+import type * as cvassist from './cvassist'
 
 //////////
 // source: apply.go
@@ -102,6 +103,113 @@ export interface SourceSchedule {
   builtin: boolean; // braveduck runs it; else an external tool reads the setting
   task: boolean; // a background task (rating, sync), not a job site
   configured: boolean; // false = still on the default
+}
+
+//////////
+// source: cvassist.go
+
+/**
+ * AIError is a localized-code failure the API maps to a status. Codes:
+ * disabled, forbidden, stale, oversized, budget, busy, rejected,
+ * unavailable, timeout, invalid.
+ */
+export interface AIError {
+  Code: string;
+  Status: number /* int */;
+  Msg: string;
+}
+/**
+ * CVAssistCapabilities is the local configuration/eligibility reply.
+ * No provider call, no secret, no model catalog.
+ */
+export interface CVAssistCapabilities {
+  enabled: boolean;
+  eligible: boolean;
+  model?: string;
+  actions: string[];
+  daily_limit: number /* int */;
+  remaining: number /* int */;
+  reset_at: string;
+  reason_code?: string;
+}
+/**
+ * CVAssistPreviewRequest is the typed preview input. Document is the
+ * editor snapshot for comparison only; it stops at the board API and
+ * only the approved projection can enter the provider request.
+ */
+export interface CVAssistPreviewRequest {
+  action: string;
+  language: string;
+  source: string;
+  document: cvdoc.Document;
+  revision: number /* int64 */;
+  version: number /* int */;
+  selection: string[];
+  bullet_target?: cvassist.TargetBinding;
+}
+/**
+ * CVAssistPreview is the exact outgoing evidence for user review.
+ */
+export interface CVAssistPreview {
+  preview_id?: string;
+  expires_at?: string;
+  model: string;
+  language: string;
+  action: string;
+  items: cvassist.EvidenceItem[];
+  exclusions: string[];
+  cv_code_points: number /* int */;
+  jd_code_points: number /* int */;
+  oversized: boolean;
+  remaining: number /* int */;
+  revision: number /* int64 */;
+  current_version: number /* int */;
+  content_fingerprint: string;
+}
+/**
+ * CVAssistRequirement is one requirement with its excerpt and evidence.
+ */
+export interface CVAssistRequirement {
+  job_ref: string;
+  priority: string;
+  status: string;
+  excerpt: string;
+  evidence: string[];
+}
+/**
+ * CVAssistSuggestion is one applicable suggestion with original text,
+ * evidence and the target binding the editor applies against.
+ */
+export interface CVAssistSuggestion {
+  target_ref: string;
+  original: string;
+  replacement: string;
+  reason: string;
+  evidence: string[];
+  job_refs: string[];
+  target: cvassist.TargetBinding;
+}
+/**
+ * CVAssistNote is a question or finding for human review.
+ */
+export interface CVAssistNote {
+  ref: string;
+  text: string;
+  category?: string;
+}
+/**
+ * CVAssistResult is the reviewed suggestion set. Nothing in it has
+ * changed the CV; Apply selected in the editor is a separate action.
+ */
+export interface CVAssistResult {
+  review_id: string;
+  model: string;
+  requirements: CVAssistRequirement[];
+  suggestions: CVAssistSuggestion[];
+  questions: CVAssistNote[];
+  findings: CVAssistNote[];
+  remaining: number /* int */;
+  content_fingerprint: string;
 }
 
 //////////

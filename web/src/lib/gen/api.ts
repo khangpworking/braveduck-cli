@@ -264,3 +264,11 @@ export interface CVImportReply {
 export interface CVPDFTextReply {
   text: string;
 }
+/**
+ * CVAssistSuggestRequest consumes one user-confirmed AI Tailor CV
+ * preview. It carries no replacement inputs, model or instructions.
+ */
+export interface CVAssistSuggestRequest {
+  preview_id: string;
+  confirmed: boolean;
+}

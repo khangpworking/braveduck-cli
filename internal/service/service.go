@@ -63,6 +63,7 @@ type Service struct {
 	paused      func() bool    // see SetSchedulerPaused
 	backupWait  time.Duration  // after a failed daily backup: wait before the next try (backupIfDue)
 	backupNext  time.Time      // no daily backup try before this
+	cvAI        *cvAIState     // see ConfigureCVAssistFromEnv
 	notifyCfgMu sync.Mutex     // serializes read-modify-write of notification settings and secrets
 	notifyRunMu sync.Mutex     // serializes daily notification evaluation and dispatch
 

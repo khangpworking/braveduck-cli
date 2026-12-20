@@ -233,3 +233,10 @@ type CVImportReply struct {
 type CVPDFTextReply struct {
 	Text string `json:"text"`
 }
+
+// CVAssistSuggestRequest consumes one user-confirmed AI Tailor CV
+// preview. It carries no replacement inputs, model or instructions.
+type CVAssistSuggestRequest struct {
+	PreviewID string `json:"preview_id"`
+	Confirmed bool   `json:"confirmed"`
+}
