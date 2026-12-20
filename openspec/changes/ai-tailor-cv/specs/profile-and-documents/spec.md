@@ -17,7 +17,10 @@ application, or use this permission to write application emails. The
 feature SHALL be off by default; a configured key alone never enables
 it. Hosted access SHALL be owner-only for the pilot. Local keyword
 comparison in R-DOC10 remains local; any AI analysis is a separately
-initiated action.
+initiated action. The reviewed text may reach an external provider even
+when the gateway (for example CLIProxy) runs on loopback: a loopback
+connection still counts as a model call, and the UI SHALL say so before
+sending. No promise of local-only inference is made.
 
 #### Scenario: CLI brief
 - **WHEN** the user runs `braveduck draft 12 --notes "mention my n8n work"`
@@ -27,19 +30,42 @@ initiated action.
 - **WHEN** the feature switch is unset or 0, or only a key is configured
 - **THEN** no writing model is called and manual tools work unchanged
 
+#### Scenario: Hosted non-owner denied, even by direct POST
+- **WHEN** a hosted non-owner board calls the preview or suggest route
+  directly, bypassing the UI
+- **THEN** the request is denied before any projection or model call, no
+  CV or job data is disclosed, and the board's existing tools are
+  unchanged
+
 #### Scenario: Explicit data review
 - **WHEN** the user opens AI Tailor CV
 - **THEN** the exact outgoing text, model, language and redactions are
-  shown, and only Send for suggestions makes a model request
+  shown, the user is told the text may reach an external provider even
+  through a loopback gateway, and only Send for suggestions makes a
+  model request
+
+#### Scenario: Cancel preview leaves the original unchanged
+- **WHEN** the user cancels at preview, or closes the review without
+  applying
+- **THEN** the draft, master and saved versions are byte-for-byte the
+  original, no version is created, and manual editing continues
 
 #### Scenario: No write on generation
 - **WHEN** suggestions return
 - **THEN** the draft, master and saved versions are unchanged until the
   user explicitly applies selected suggestions
 
+#### Scenario: Apply only selected edits, one undo
+- **WHEN** the user selects two of five suggestions and chooses Apply
+  selected
+- **THEN** exactly those two edits enter the draft as one change, the
+  other three leave no trace, and one undo restores the entire previous
+  document (one redo reapplies both)
+
 #### Scenario: Unsupported claim
 - **WHEN** a suggestion adds a metric, tool or skill with no CV evidence
-- **THEN** it cannot be applied as a one-click edit
+- **THEN** it cannot be applied as a one-click edit and is routed to a
+  clarification question instead
 
 #### Scenario: Stale inputs
 - **WHEN** the draft, job or version changed after preview

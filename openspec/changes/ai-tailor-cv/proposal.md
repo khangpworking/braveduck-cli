@@ -48,3 +48,11 @@ existing auth, editor review components, EN/VI strings, runbook and
 third-party notices (ResumeSkills MIT, pinned). No schema migration, no
 transcript storage, no new MCP tool. Owner decision on the R-DOC06
 exception and a separate deployment decision remain pending.
+
+## Capability introduction update
+
+On archive, the profile-and-documents purpose statement is updated to
+match: braveduck stores and prints these documents, never sends
+application email, and writes CV text only as individually reviewed
+suggestions under the narrow R-DOC06 exception. The reviewed text may
+reach an external provider even when the gateway runs on loopback.
