@@ -1,8 +1,10 @@
-// Package cvassist holds the pre-approval AI Tailor CV contract: typed
-// request/result shapes, strict output validation and local diagnostics.
-// It deliberately contains no provider client: R-DOC06 currently prohibits
-// BraveDuck from calling AI to write CVs, so wiring a writing model waits
-// for the owner exception in openspec/changes/ai-tailor-cv.
+// Package cvassist holds the AI Tailor CV contract: typed request/result
+// shapes, evidence projection, strict output validation, local diagnostics
+// and the provider boundary. The owner approved the narrow R-DOC06
+// exception on 2026-12-20 (openspec/changes/ai-tailor-cv): suggestions may
+// be requested from an explicitly configured provider only after the user
+// reviews the exact outgoing data, the feature is off by default, and
+// every result requires individual review before it can change a draft.
 package cvassist
 
 import (
@@ -74,12 +76,23 @@ const (
 // snapshot. Bullets have no IDs, so section/item/index plus the original
 // text fingerprint identify the target; a moved or edited bullet no
 // longer matches and the suggestion is stale.
+// TargetKind is which editable field a target binding points at.
+type TargetKind string
+
+const (
+	TargetHeadline    TargetKind = "headline"
+	TargetSummary     TargetKind = "summary"
+	TargetItemSummary TargetKind = "item_summary"
+	TargetBullet      TargetKind = "bullet"
+)
+
 type TargetBinding struct {
-	TargetRef           string `json:"target_ref"`
-	SectionID           string `json:"section_id"`
-	ItemID              string `json:"item_id"`      // empty only for profile-level targets (headline/summary)
-	BulletIndex         int    `json:"bullet_index"` // -1 for headline/summary/item-summary targets
-	OriginalFingerprint string `json:"original_fingerprint"`
+	TargetRef           string     `json:"target_ref"`
+	Kind                TargetKind `json:"kind,omitempty"`
+	SectionID           string     `json:"section_id"`
+	ItemID              string     `json:"item_id"`      // empty only for profile-level targets (headline/summary)
+	BulletIndex         int        `json:"bullet_index"` // -1 for headline/summary/item-summary targets
+	OriginalFingerprint string     `json:"original_fingerprint"`
 }
 
 // Fingerprint returns the stable content fingerprint used in bindings.
@@ -155,6 +168,18 @@ func ValidatePreviewInput(in PreviewInput) error {
 		if err := in.BulletTarget.Validate(); err != nil {
 			return err
 		}
+		// A focused bullet action must name one concrete bullet in one
+		// concrete item: a profile summary (bullet_index -1, no item) is
+		// not a bullet, however the caller labels it.
+		if in.BulletTarget.Kind != "" && in.BulletTarget.Kind != TargetBullet {
+			return fmt.Errorf("improve_bullet target kind must be bullet")
+		}
+		if strings.TrimSpace(in.BulletTarget.ItemID) == "" {
+			return fmt.Errorf("improve_bullet requires a specific item_id")
+		}
+		if in.BulletTarget.BulletIndex < 0 {
+			return fmt.Errorf("improve_bullet requires bullet_index >= 0")
+		}
 	} else if in.BulletTarget != nil {
 		return fmt.Errorf("bullet target is only valid for improve_bullet")
 	}
@@ -165,6 +190,14 @@ func ValidatePreviewInput(in PreviewInput) error {
 func (b TargetBinding) Validate() error {
 	if strings.TrimSpace(b.TargetRef) == "" || strings.TrimSpace(b.SectionID) == "" {
 		return fmt.Errorf("target binding requires target_ref and section_id")
+	}
+	switch b.Kind {
+	case "", TargetHeadline, TargetSummary, TargetItemSummary, TargetBullet:
+	default:
+		return fmt.Errorf("unknown target kind %q", b.Kind)
+	}
+	if b.Kind == TargetBullet && b.BulletIndex < 0 {
+		return fmt.Errorf("bullet target requires bullet_index >= 0")
 	}
 	if b.BulletIndex < -1 {
 		return fmt.Errorf("bullet_index must be -1 or greater")
@@ -261,15 +294,23 @@ type Finding struct {
 // Job excerpts are requirements only: they are never evidence that the
 // applicant has a skill, so validation never counts them as support.
 //
-// CVItem and TargetItem optionally bind aliases to the document item
-// they came from. When both are present for a target, cited CV evidence
-// must come from that same item, so a result cannot transfer between
-// employers/projects. A profile-level target (headline/summary) binds
-// to the empty item and may cite facts from several entries.
+// CVItem and TargetItem bind aliases to the document item they came
+// from. A target bound to item A may cite only facts whose verified
+// source item is A: a cited fact with no CVItem entry is unbound
+// metadata, not evidence, and fails. A profile-level target explicitly
+// bound to "" is the one permitted cross-item summary: it may cite
+// facts from several entries, but each cited fact must still carry a
+// verified source entry ("" for a profile-level fact). The production
+// projection always sets RequireBindings, so missing binding metadata
+// fails closed there; the flag exists only so older synthetic fixtures
+// without any binding maps keep their meaning.
 type Evidence struct {
 	Job        map[string]string // J1 -> exact job excerpt
 	CV         map[string]string // C1 -> visible CV fact
 	Target     map[string]string // T1 -> original target text
-	CVItem     map[string]string // C1 -> item ID (optional source binding)
-	TargetItem map[string]string // T1 -> item ID, "" for profile-level (optional)
+	CVItem     map[string]string // C1 -> item ID, "" for a profile-level fact
+	TargetItem map[string]string // T1 -> item ID, "" explicitly = cross-item summary
+	// RequireBindings makes absent TargetItem/CVItem entries an error
+	// instead of legacy unbound evidence.
+	RequireBindings bool
 }

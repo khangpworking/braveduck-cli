@@ -13,7 +13,10 @@
       and local PDF-text checks for classic/compact/columns
 - [x] Rendered disconnected review component with EN/VI, keyboard and
       375px stacking tests (static fixture, not wired into the editor)
-- [ ] OWNER DECISION: approve or decline the narrow R-DOC06 exception
-- [ ] After approval only: provider adapter, quotas, routes, full workflow
-- [ ] After approval only: T01-T15 acceptance, synthetic provider smoke
+- [x] OWNER DECISION: narrow R-DOC06 exception APPROVED by owner Khang
+      on 2026-12-20, exactly as drafted (see proposal.md). Production
+      AI, real-CV transmission, merge/push/deploy NOT approved.
+- [ ] Provider adapter, quotas, routes, full workflow (approved scope,
+      synthetic tests only, feature off by default)
+- [ ] T01-T15 acceptance, synthetic provider smoke
 - [ ] Separate owner deployment decision (never implied by this draft)

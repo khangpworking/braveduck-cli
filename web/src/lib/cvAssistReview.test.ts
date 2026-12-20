@@ -4,10 +4,12 @@ import { describe, expect, it } from "vitest";
 import { CVAssistReview } from "../components/cv/CVAssistReview";
 import {
   applySelected,
+  beginReview,
   cancelReview,
   dismiss,
   emptyReview,
   restore,
+  reviewIdentity,
   selectedCount,
   staticExample,
   toggleSelected,
@@ -33,7 +35,31 @@ describe("cvAssistReview prototype state", () => {
   it("apply returns only selected edits; cancel clears everything", () => {
     const s = toggleSelected(emptyReview, "T2");
     expect(applySelected(s, staticExample).map((x) => x.id)).toEqual(["T2"]);
-    expect(cancelReview()).toEqual(emptyReview);
+    const cancelled = cancelReview(s);
+    expect(selectedCount(cancelled)).toBe(0);
+    expect(cancelled.dismissed).toEqual({});
+    expect(cancelled.edited).toEqual({});
+  });
+
+  it("binds selection to review identity and generation", () => {
+    const first = beginReview(emptyReview, "review-1");
+    const selected = toggleSelected(first, "T1");
+    // Equivalent rerender of the same review keeps the selection.
+    expect(beginReview(selected, "review-1")).toBe(selected);
+    // A new review reusing T1 resets synchronously.
+    const second = beginReview(selected, "review-2");
+    expect(second.generation).toBe(selected.generation + 1);
+    expect(selectedCount(second)).toBe(0);
+    // A stale callback bound to review-1 applies nothing in review-2.
+    expect(applySelected(second, staticExample, "review-1")).toEqual([]);
+    // Content identity distinguishes a new set reusing T1.
+    const changed = [{ ...staticExample[0], replacement: "Unreviewed new suggestion" }];
+    expect(reviewIdentity(undefined, changed)).not.toBe(
+      reviewIdentity(undefined, [staticExample[0]]),
+    );
+    expect(reviewIdentity(undefined, [staticExample[0]])).toBe(
+      reviewIdentity(undefined, [{ ...staticExample[0] }]),
+    );
   });
 });
 

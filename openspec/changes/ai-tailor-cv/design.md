@@ -1,15 +1,18 @@
-## Design (draft, pre-approval)
+## Design (draft; R-DOC06 exception approved 2026-12-20)
 
 Source plan: /home/pkhang/braveduck-ai-tailor-cv-plan.md (20 Dec 2026).
 Base verified: 6899692c02d14c1efb52a010085b51e91183016d on
 feat/muse-owner-discovery; worktree /home/pkhang/braveduck-ai-tailor,
 branch feat/ai-tailor-cv.
 
-Boundaries before owner approval of the R-DOC06 exception:
-- Allowed: baseline, this proposal, contracts, synthetic fixtures, local
-  deterministic diagnostics, disconnected UI prototype (static examples).
-- Forbidden: wiring BraveDuck to a writing model (loopback CLIProxy still
-  counts), production AI, real CV transmission, merge/push/deploy, CI.
+Owner Khang approved the narrow R-DOC06 exception as drafted on
+2026-12-20 (see proposal.md). Boundaries now:
+- Allowed: wiring BraveDuck to the explicitly configured provider behind
+  the off-by-default switch, owner-only hosted pilot, explicit data
+  review before every send, synthetic data in tests/smoke.
+- Still forbidden without a separate owner decision: enabling production
+  AI, transmitting a real CV for testing, merge/push/deploy, CI,
+  background generation, email writing/sending, application submission.
 
 Contract sketch (plan sections 5-6): typed preview/suggest routes behind
 existing auth, Cache-Control private no-store, single-use short-lived

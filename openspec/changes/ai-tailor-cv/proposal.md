@@ -8,13 +8,14 @@ with the assistant disabled or offline.
 
 This conflicts with R-DOC06, which currently prohibits BraveDuck from
 calling AI to write CVs or emails. This draft proposes a narrow exception
-for owner review only. Until the owner approves it, no writing model is
-wired in; only baseline, contracts, synthetic fixtures, local diagnostics
-and a disconnected UI prototype with static examples may be built.
+for owner review. The owner approved it on 2026-12-20 (see Owner
+decision below); before that approval only baseline, contracts,
+synthetic fixtures, local diagnostics and a disconnected UI prototype
+were built, with no writing model wired in.
 
 ## What Changes
 
-- Proposed R-DOC06 delta (review only): BraveDuck may request CV
+- R-DOC06 delta (approved 2026-12-20, pending archive): BraveDuck may request CV
   suggestions from an explicitly configured provider when the user reviews
   the exact outgoing data and requests that action. Results require
   individual review before changing a draft. CV and application email
@@ -47,7 +48,8 @@ New pure-Go `internal/core/cvassist` contracts, service/API routes behind
 existing auth, editor review components, EN/VI strings, runbook and
 third-party notices (ResumeSkills MIT, pinned). No schema migration, no
 transcript storage, no new MCP tool. Owner decision on the R-DOC06
-exception and a separate deployment decision remain pending.
+exception was approved 2026-12-20; a separate deployment decision
+remains pending and is not implied by that approval.
 
 ## Capability introduction update
 
@@ -56,3 +58,19 @@ match: braveduck stores and prints these documents, never sends
 application email, and writes CV text only as individually reviewed
 suggestions under the narrow R-DOC06 exception. The reviewed text may
 reach an external provider even when the gateway runs on loopback.
+
+## Owner decision (recorded 2026-12-20)
+
+Owner Khang approved the narrow R-DOC06 exception exactly as drafted in
+this change on 2026-12-20. Implementation may proceed on the feature
+branch `feat/ai-tailor-cv`: provider adapter, quotas, routes, editor
+integration and acceptance tests, with synthetic data only in tests and
+the feature off by default (`BRAVEDUCK_CV_AI_ENABLED` unset/0; a key
+alone never enables it; hosted pilot access owner-only).
+
+This approval does not enable production AI, does not authorize
+transmitting a real CV for testing, and is not a deployment decision:
+merge, push and deploy each still require a separate explicit owner
+decision. The approved spec in `openspec/specs/` is unchanged until this
+draft is archived under the normal OpenSpec workflow; no unrelated draft
+is archived by this decision.
