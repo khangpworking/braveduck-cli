@@ -15,7 +15,7 @@ import (
 
 // PromptVersion versions the instruction text; bump on any change so
 // operational records can tell which prompt produced a result category.
-const PromptVersion = "cvassist-prompt-1"
+const PromptVersion = "cvassist-prompt-2"
 
 // DefaultModel is the plan's initial model, verified with a synthetic
 // strict-schema request through loopback CLIProxy on 2026-12-19.
@@ -80,6 +80,7 @@ Rules:
 - Missing impact becomes a question, never a guessed metric or placeholder.
 - Suggest ordering only as a finding. No HTML, URLs, styling, contact details, dates, employer/title changes, deletions or insertions.
 - Preserve proper nouns, product names, dates, accents and numeric meaning. Language: preserve keeps each passage's language; en/vi writes generated text in that language.
+- For improve_bullet, review the selected bullet only. If it already states a clear action, scope and measured outcome, do not rewrite it just to swap synonyms. Return empty arrays when there is no substantive issue. If no evidence or editable targets are supplied, return empty arrays and never invent references.
 - Return only the structured JSON. All arrays are required, including empty ones. Master review has no job refs and no requirements.`
 
 // resultSchema is the strict JSON schema for structured output.

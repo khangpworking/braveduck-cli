@@ -172,6 +172,10 @@ type Partitioned struct {
 	Applicable   []Suggestion
 	Questions    []Question
 	Requirements []Requirement
+	// Warnings are deterministic local findings about the result itself
+	// (for example identical summary and bullet suggestions). They never
+	// block applying; the reviewer decides which copy to keep.
+	Warnings []Finding
 }
 
 // PartitionSuggestions splits a structurally valid result into
@@ -337,13 +341,34 @@ func partition(r Result, ev Evidence, masterMode, strict bool) (Partitioned, err
 			return Partitioned{}, err
 		}
 	}
+	// Duplicate-content warning: identical replacement text proposed for
+	// two different targets (seen live: summary and bullet suggestions
+	// word-for-word identical). Warn so the reviewer keeps only one copy;
+	// suggestions stay applicable and unselected by default.
+	var warnings []Finding
+	seenReplacement := map[string]string{}
+	for _, s := range applicable {
+		norm := strings.TrimRight(normalizeText(s.Replacement), " .!?")
+		if norm == "" {
+			continue
+		}
+		if first, dup := seenReplacement[norm]; dup {
+			warnings = append(warnings, Finding{
+				Category: FindingRepeatedBullet,
+				CVRef:    s.CVRefs[0],
+				Text:     fmt.Sprintf("Duplicate suggestion: targets %s and %s propose identical text. Accepting both would repeat the same content (for example in summary and a bullet); keep only one.", first, s.TargetRef),
+			})
+		} else {
+			seenReplacement[norm] = s.TargetRef
+		}
+	}
 	if applicable == nil {
 		applicable = []Suggestion{}
 	}
 	if questions == nil {
 		questions = []Question{}
 	}
-	return Partitioned{Applicable: applicable, Questions: questions, Requirements: requirements}, nil
+	return Partitioned{Applicable: applicable, Questions: questions, Requirements: requirements, Warnings: warnings}, nil
 }
 
 // ungroundedRequirement returns why a "supported" requirement is not
@@ -352,6 +377,21 @@ func partition(r Result, ev Evidence, masterMode, strict bool) (Partitioned, err
 // does not claim semantic verification: a requirement with no concrete
 // term (for example "teamwork") is uncertain and reported as such.
 func ungroundedRequirement(excerpt string, cvRefs []string, ev Evidence) string {
+	// A capitalized introductory phrase after a field label is not a
+	// skill. Preserve the case of every other word, including products
+	// outside the lexicon that follow the colon directly.
+	if label, body, ok := strings.Cut(excerpt, ":"); ok {
+		switch strings.ToLower(strings.TrimSpace(label)) {
+		case "required", "preferred", "requirements", "must have", "nice to have", "bắt buộc", "ưu tiên", "yêu cầu":
+			body = strings.TrimSpace(body)
+			for _, prefix := range []string{"Experience ", "Kinh nghiệm "} {
+				if strings.HasPrefix(body, prefix) {
+					excerpt = label + ": " + strings.ToLower(prefix) + body[len(prefix):]
+					break
+				}
+			}
+		}
+	}
 	terms := claimTokens(excerpt)
 	if len(terms) == 0 {
 		return "no concrete term to verify"

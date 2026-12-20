@@ -61,7 +61,7 @@ startup, login, typing, autosave, opening a job or viewing a CV.
 - No transcript storage, text analytics, raw exception dumps,
   crash-report bodies, browser persistence or response caching.
   Operational records keep only counts, duration, result category and
-  prompt/schema version (`cvassist-prompt-1`, schema 1).
+  prompt/schema version (`cvassist-prompt-2`, schema 1).
 
 ## Validation
 
@@ -141,7 +141,7 @@ resume-ats-optimizer `3557e2145701ba3850d2c60b4f27ed0dcb7a8b06`,
 resume-formatter `ae66b4dbe96bef5d0f5a9b01f8349e0a5489b53d`,
 LICENSE `16aa7efa7945c9bf1cf6fb047a02782520e565c4`.
 Adapted material: the six workflow shapes in the versioned system
-prompt (`internal/core/cvassist/provider.go`, `cvassist-prompt-1`),
+prompt (`internal/core/cvassist/provider.go`, `cvassist-prompt-2`),
 rewritten for the structured contract, accuracy rules and EN/VI UI.
 No upstream skill is executed and no prompt is downloaded at
 runtime. Full license: `docs/third-party-notices.md`.

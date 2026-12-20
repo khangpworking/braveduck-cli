@@ -542,6 +542,10 @@ func (s *Service) CVAssistSuggest(ctx context.Context, jobID int64, previewID st
 		out.Findings = append(out.Findings, CVAssistNote{
 			Ref: f.CVRef, Text: f.Text, Category: string(f.Category)})
 	}
+	for _, w := range part.Warnings {
+		out.Findings = append(out.Findings, CVAssistNote{
+			Ref: w.CVRef, Text: w.Text, Category: string(w.Category)})
+	}
 	// Deterministic local diagnostics ride along; they never call a model.
 	for _, d := range cvassist.DiagnoseDocument(rec.doc) {
 		out.Findings = append(out.Findings, CVAssistNote{Text: d.Text, Category: string(d.Code)})
