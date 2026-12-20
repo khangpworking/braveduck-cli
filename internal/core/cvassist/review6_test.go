@@ -218,3 +218,26 @@ func TestReview6RequirementEvidence(t *testing.T) {
 		t.Errorf("uncertain requirement kept supported: %+v", part.Requirements)
 	}
 }
+
+func TestLeadershipClaimNeedsEvidence(t *testing.T) { // T04
+	r, ev := review6Result()
+	ev.CV["C1"] = "Supported automation work and improved speed by 40% at Example Co."
+	ev.Target["T1"] = ev.CV["C1"]
+	r.Suggestions[0].Replacement = "Led a team and improved speed by 40%."
+	if Validate(r, ev, false) == nil {
+		t.Error("leadership assertion accepted from 'supported' evidence")
+	}
+	// Metric transfer from another item is already blocked by binding;
+	// same-item supported metric passes.
+	r.Suggestions[0].Replacement = "Supported automation work, improving speed by 40%."
+	if err := Validate(r, ev, false); err != nil {
+		t.Errorf("supported same-item claim rejected: %v", err)
+	}
+	// Vietnamese leadership likewise.
+	ev.CV["C1"] = "Hỗ trợ xây dựng quy trình tự động."
+	ev.Target["T1"] = ev.CV["C1"]
+	r.Suggestions[0].Replacement = "Lãnh đạo đội xây dựng quy trình tự động."
+	if Validate(r, ev, false) == nil {
+		t.Error("VI leadership assertion accepted without evidence")
+	}
+}

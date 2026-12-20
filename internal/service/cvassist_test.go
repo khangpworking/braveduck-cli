@@ -384,3 +384,95 @@ func TestCVAssistOversizedPreview(t *testing.T) { // T10
 		t.Fatalf("oversized preview = %+v", preview)
 	}
 }
+
+func TestCVAssistCrossBoardAndProviderErrors(t *testing.T) { // T07 T08
+	s, id, doc := aiSvc(t)
+	ctx := context.Background()
+	fake := &cvassist.FakeProvider{}
+	s.SetCVAssistProvider(fake, "")
+	preview, err := s.CVAssistPreviewFor(ctx, id, aiPreviewReq(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Another board (fresh service) cannot consume this preview.
+	other, otherID, _ := aiSvc(t)
+	otherFake := &cvassist.FakeProvider{}
+	other.SetCVAssistProvider(otherFake, "")
+	if _, err := other.CVAssistSuggest(ctx, otherID, preview.PreviewID, true); err == nil {
+		t.Fatal("cross-board preview consumed")
+	}
+	if otherFake.Calls != 0 {
+		t.Fatal("cross-board dispatch")
+	}
+	// Provider failure categories map to localized codes, no retry.
+	for kind, want := range map[string]int{
+		"timeout": 504, "rate_limited": 429, "auth": 503, "unavailable": 503, "rejected": 502,
+	} {
+		s2, id2, doc2 := aiSvc(t)
+		f2 := &cvassist.FakeProvider{Err: &cvassist.ProviderError{Kind: kind, Status: 500}}
+		s2.SetCVAssistProvider(f2, "")
+		p2, err := s2.CVAssistPreviewFor(ctx, id2, aiPreviewReq(doc2))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = s2.CVAssistSuggest(ctx, id2, p2.PreviewID, true)
+		var aiErr *AIError
+		if !errors.As(err, &aiErr) || aiErr.Status != want {
+			t.Errorf("kind %s: err=%v want status %d", kind, err, want)
+		}
+		if f2.Calls != 1 {
+			t.Errorf("kind %s: calls=%d, want 1", kind, f2.Calls)
+		}
+	}
+}
+
+func TestCVAssistCommitAndVersionIsolation(t *testing.T) { // T11 T12
+	s, id, doc := aiSvc(t)
+	ctx := context.Background()
+	fake := &cvassist.FakeProvider{}
+	s.SetCVAssistProvider(fake, "")
+	preview, err := s.CVAssistPreviewFor(ctx, id, aiPreviewReq(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Committing during an outstanding preview freezes the reviewed
+	// draft; the preview then goes stale (current version changed).
+	_, version, err := s.CommitCVDraft(ctx, id, 0, 1, "ai-commit-1")
+	if err != nil || version != 1 {
+		t.Fatalf("commit = v%d, %v", version, err)
+	}
+	if _, err := s.CVAssistSuggest(ctx, id, preview.PreviewID, true); err == nil {
+		t.Fatal("preview dispatched after commit changed current version")
+	}
+	if fake.Calls != 0 {
+		t.Fatal("stale-after-commit dispatch")
+	}
+	// Replay returns the original version, no new slot.
+	_, version, err = s.CommitCVDraft(ctx, id, 0, 1, "ai-commit-1")
+	if err != nil || version != 1 {
+		t.Fatalf("replay = v%d, %v", version, err)
+	}
+	// Later draft edits never leak into the committed version (T12).
+	edited := doc
+	edited.Basics.Headline = "Later draft headline"
+	if _, err := s.SaveJobCVDraft(ctx, id, edited, 1); err != nil {
+		t.Fatal(err)
+	}
+	committed, info, err := s.CVVersionDocument(ctx, id, 1)
+	if err != nil || !info.Current {
+		t.Fatalf("version doc = %+v, %v", info, err)
+	}
+	if committed.Basics.Headline != "Automation Engineer" {
+		t.Fatal("later draft leaked into committed version")
+	}
+}
+
+func TestCVAssistBriefsUnchanged(t *testing.T) { // T14
+	s, id, _ := aiSvc(t)
+	ctx := context.Background()
+	s.SetCVAssistProvider(&cvassist.FakeProvider{}, "")
+	brief, err := s.CVBrief(ctx, id)
+	if err != nil || brief.Kind != "cv" || !strings.Contains(brief.Instructions, "never invent") {
+		t.Fatalf("brief = %+v, %v", brief, err)
+	}
+}

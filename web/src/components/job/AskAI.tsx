@@ -1,4 +1,5 @@
-// "Ask your AI": braveduck runs no AI itself for CVs and emails. This shows
+// "Ask your AI": the bring-your-own-AI route for CVs and emails, always
+// available whether or not the optional AI Tailor CV panel is enabled. Shows
 // the request to paste into an agent connected to braveduck (or the whole
 // brief, for any AI chat), and takes back what the AI wrote.
 import { useEffect, useState } from 'react'

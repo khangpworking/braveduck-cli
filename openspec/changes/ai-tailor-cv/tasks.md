@@ -16,7 +16,16 @@
 - [x] OWNER DECISION: narrow R-DOC06 exception APPROVED by owner Khang
       on 2026-12-20, exactly as drafted (see proposal.md). Production
       AI, real-CV transmission, merge/push/deploy NOT approved.
-- [ ] Provider adapter, quotas, routes, full workflow (approved scope,
-      synthetic tests only, feature off by default)
-- [ ] T01-T15 acceptance, synthetic provider smoke
+- [x] 6de1a7d review repair: 6 findings fixed before model wiring
+      (review-bound selection, money claim, unbound evidence,
+      requirement grounding, master job_refs, bullet target);
+      check.sh + check-ui.sh PASS, permanent regressions added
+- [x] Provider adapter (CLIProxy, gpt-6.1-sol allowlist), quotas,
+      routes, editor integration, runbook/attribution, rollback
+      rehearsal (synthetic tests only, feature off by default)
+- [x] T01-T15 acceptance with fake provider + real browser/PDF tests
+- [ ] Synthetic provider smoke against live CLIProxy: PENDING, no
+      CLIPROXY_API_KEY available to the implementing agent on
+      2026-12-20 (endpoint reachable, HTTP 401 without key); adapter
+      verified against a recording fake HTTP server instead
 - [ ] Separate owner deployment decision (never implied by this draft)

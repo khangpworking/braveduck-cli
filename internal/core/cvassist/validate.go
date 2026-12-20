@@ -671,6 +671,11 @@ func unsupportedClaim(replacement, evidence string) string {
 			return strings.TrimSpace(claim)
 		}
 	}
+	// Leadership/ownership assertions need leadership evidence: a CV
+	// that says "supported" never supports "led a team" (T04).
+	if claim := leadershipClaim(replacement, evidence); claim != "" {
+		return claim
+	}
 	evidenceTokens := map[string]bool{}
 	for _, tok := range claimTokens(evidence) {
 		evidenceTokens[tok] = true
@@ -689,6 +694,28 @@ func unsupportedClaim(replacement, evidence string) string {
 		}
 		if !evidenceTokens[tok] {
 			return tok
+		}
+	}
+	return ""
+}
+
+// leadershipWords are ownership assertions that must be evidenced, not
+// inferred from participation. EN and VI forms.
+var leadershipWords = map[string]bool{
+	"led": true, "lead": true, "leading": true, "managed": true,
+	"manage": true, "directed": true, "owned": true, "headed": true,
+	"supervised": true, "mentored": true,
+	"lãnh": true, "quản": true,
+}
+
+func leadershipClaim(replacement, evidence string) string {
+	evidenceWords := map[string]bool{}
+	for _, w := range wordRe.FindAllString(strings.ToLower(evidence), -1) {
+		evidenceWords[w] = true
+	}
+	for _, w := range wordRe.FindAllString(strings.ToLower(replacement), -1) {
+		if leadershipWords[w] && !evidenceWords[w] {
+			return w
 		}
 	}
 	return ""

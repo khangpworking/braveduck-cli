@@ -127,7 +127,10 @@ deal-breakers. Rating stays off while the profile is empty.
 Scores are 1.0–5.0 with letters A–F; the reasons show on each card. Tailored
 CVs and emails are written the same bring-your-own-AI way (`braveduck cv <id>`,
 `braveduck draft <id>`): braveduck stores what your AI writes and never sends
-email itself.
+email itself. The CV editor also has an optional AI Tailor CV panel (off by
+default, owner-only on a shared server): it shows the exact data that would
+be sent, and suggestions change nothing until you select and apply them.
+See `docs/ai-tailor-cv-runbook.md`.
 
 ### Log in to job sites (sessions)
 
