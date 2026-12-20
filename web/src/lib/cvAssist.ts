@@ -67,6 +67,15 @@ export function suggestAssist(
   return api<CVAssistResult>('POST', path, { preview_id: previewId, confirmed: true }, signal)
 }
 
+export function checkAssistReview(
+  jobId: number | undefined,
+  reviewId: string,
+  signal: AbortSignal,
+): Promise<unknown> {
+  const path = jobId ? `/jobs/${jobId}/cv/ai/check` : '/cv/master/ai/check'
+  return api<unknown>('POST', path, { review_id: reviewId }, signal)
+}
+
 /** SHA-256 hex, matching the server's target fingerprint. */
 export async function fingerprint(text: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))

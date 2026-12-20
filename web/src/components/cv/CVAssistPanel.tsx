@@ -8,6 +8,7 @@ import { toast } from 'sonner'
 import { ApiError } from '@/lib/api'
 import type { CVDocument } from '@/lib/cvBuilder'
 import {
+  checkAssistReview,
   getCapabilities,
   previewAssist,
   suggestAssist,
@@ -29,7 +30,7 @@ export interface AssistExternalRequest {
   nonce: number
 }
 
-type Phase = 'idle' | 'preparing' | 'preview' | 'sending' | 'review' | 'failed'
+type Phase = 'idle' | 'preparing' | 'preview' | 'sending' | 'review' | 'checking' | 'failed'
 
 export function CVAssistPanel({
   jobId,
@@ -43,7 +44,7 @@ export function CVAssistPanel({
   source: string
   contentGen: number
   ensureSaved: () => Promise<{ document: CVDocument; revision: number } | null>
-  onApplySelected: (selected: ReviewSuggestion[]) => boolean
+  onApplySelected: (selected: ReviewSuggestion[], expectedGen: number) => boolean
   externalRequest?: AssistExternalRequest | null
 }) {
   const { t } = useTranslation()
@@ -78,7 +79,7 @@ export function CVAssistPanel({
     [],
   )
 
-  const stale = boundGen !== null && boundGen !== contentGen && (phase === 'preview' || phase === 'review')
+  const stale = boundGen !== null && boundGen !== contentGen && (phase === 'preview' || phase === 'review' || phase === 'checking')
 
   const startPreview = useCallback(
     async (nextAction: AssistAction, selection?: string[]) => {
@@ -164,6 +165,37 @@ export function CVAssistPanel({
     setResult(null)
     setBoundGen(null)
     bulletTarget.current = undefined
+  }
+
+  const apply = async (selected: ReviewSuggestion[]) => {
+    if (phase !== 'review' || !result || stale || boundGen === null) return
+    const seq = ++requestSeq.current
+    const ctl = new AbortController()
+    abort.current = ctl
+    setPhase('checking')
+    try {
+      await checkAssistReview(jobId, result.review_id, ctl.signal)
+    } catch (e) {
+      if (seq !== requestSeq.current) return
+      if (e instanceof ApiError && e.status === 409) {
+        setError(t('The CV or job changed, or the review expired. Request a fresh review.'))
+        setResult(null)
+        setPreview(null)
+        setPhase('failed')
+      } else {
+        setPhase('review')
+        toast.error(t('Could not verify the CV and job. No changes were applied. Try again.'))
+      }
+      return
+    }
+    if (seq !== requestSeq.current) return
+    if (onApplySelected(selected, boundGen)) {
+      toast.success(t('Selected suggestions applied. One undo restores the previous document.'))
+      cancel()
+    } else {
+      setPhase('review')
+      toast.error(t('These suggestions no longer match the CV. Request a fresh review.'))
+    }
   }
 
   if (!caps) return null
@@ -305,46 +337,43 @@ export function CVAssistPanel({
         </div>
       )}
 
-      {phase === 'review' && result && (
+      {(phase === 'review' || phase === 'checking') && result && (
         <div className="space-y-3">
           {stale ? (
             <p role="alert" className="text-sm">
               {t('The CV changed after these suggestions were requested, so they cannot be applied. Request a fresh review.')}
             </p>
           ) : (
-            <CVAssistReview
-              reviewId={result.review_id}
-              lang={reviewLang}
-              suggestions={result.suggestions.map((s) => ({
-                id: s.target_ref,
-                original: s.original,
-                replacement: s.replacement,
-                reason: s.reason,
-                evidence: s.evidence,
-                target: {
-                  kind: s.target.kind ?? '',
-                  section_id: s.target.section_id,
-                  item_id: s.target.item_id,
-                  bullet_index: s.target.bullet_index,
-                  original_fingerprint: s.target.original_fingerprint,
-                },
-              }))}
-              requirements={result.requirements}
-              questions={result.questions}
-              findings={result.findings}
-              onCancel={cancel}
-              onApply={(selected) => {
-                if (stale) return
-                if (onApplySelected(selected)) {
-                  toast.success(t('Selected suggestions applied. One undo restores the previous document.'))
-                  cancel()
-                } else {
-                  toast.error(t('These suggestions no longer match the CV. Request a fresh review.'))
-                }
-              }}
-            />
+            <fieldset className="min-w-0" disabled={phase === 'checking'}>
+              <CVAssistReview
+                reviewId={result.review_id}
+                lang={reviewLang}
+                suggestions={result.suggestions.map((s) => ({
+                  id: s.target_ref,
+                  original: s.original,
+                  replacement: s.replacement,
+                  reason: s.reason,
+                  evidence: s.evidence,
+                  target: {
+                    kind: s.target.kind ?? '',
+                    section_id: s.target.section_id,
+                    item_id: s.target.item_id,
+                    bullet_index: s.target.bullet_index,
+                    original_fingerprint: s.target.original_fingerprint,
+                  },
+                }))}
+                requirements={result.requirements}
+                questions={result.questions}
+                findings={result.findings}
+                onCancel={cancel}
+                onApply={(selected) => void apply(selected)}
+              />
+            </fieldset>
           )}
-          {stale && (
+          {phase === 'checking' && !stale && (
+            <p aria-live="polite">{t('Checking the CV and job…')}</p>
+          )}
+          {(stale || phase === 'checking') && (
             <Button variant="outline" className="h-10" onClick={cancel}>
               {t('Cancel')}
             </Button>

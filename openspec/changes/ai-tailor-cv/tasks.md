@@ -30,4 +30,14 @@
       fallback; fictional data only). HTTP smoke is distinct from the
       full browser cancellation/language and service freshness race
       regressions added after the e57691d owner review.
+- [x] 1d1dc4d review repair: apply-time freshness check routes
+      (POST /api/jobs/{id}/cv/ai/check, /api/cv/master/ai/check;
+      409 requires fresh review, no model call/write/budget charge,
+      32-result metadata ring) and metadata-only pending previews
+      (rebuild + items-fingerprint match on Send); reproduced both
+      findings before the fix, full verification PASS with fake
+      provider (web 124 tests, go vet/test, race service+api,
+      check-service/check/check-after/check-metadata, openspec
+      strict). Real CLIProxy smoke remains the e57691d result,
+      not re-confirmed on this repair.
 - [ ] Separate owner deployment decision (never implied by this draft)

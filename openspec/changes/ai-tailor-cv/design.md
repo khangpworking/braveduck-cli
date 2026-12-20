@@ -20,6 +20,21 @@ preview binding, evidence aliases J/C/T, strict versioned JSON schema
 (20 requirements / 12 suggestions / 5 questions / 8 findings max),
 unsupported-claim blocking, fake provider by default in tests.
 
+1d1dc4d review repair (implementation choice, approved rules
+unchanged): pending previews retain only metadata (selected refs,
+scope/source/revision bindings, document/JD/items fingerprints);
+Send rebuilds the projection from freshly revalidated inputs and
+requires an items-fingerprint match. Apply rechecks freshness via
+`POST /api/jobs/{id}/cv/ai/check` / `POST /api/cv/master/ai/check`
+with the result's `review_id` (no model call, no draft write, no
+budget charge; 409 requires a fresh review; network failure keeps
+the selection for retry; browser rechecks local changes after the
+wait and applies once). Each board keeps comparison metadata for
+at most the 32 most recent results in RAM; restart or eviction
+requires a fresh review. The check is at Apply time only: autosave
+still checks draft revision, with no shared transaction locking JD
+and master until autosave completes.
+
 Provider defaults subject to approval: BRAVEDUCK_CV_AI_ENABLED off unless
 explicit 1; model gpt-6.1-sol; 45s deadline; 18k CV / 8k JD code points;
 one active generation per board, two per server, 20 dispatched/day/board,

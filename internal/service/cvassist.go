@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -50,31 +51,41 @@ func aiErr(code string, status int, format string, args ...any) *AIError {
 }
 
 type cvAIState struct {
-	mu        sync.Mutex
-	enabled   bool
-	model     string
-	provider  cvassist.Provider
-	dailyCap  int
-	previews  map[string]*cvAIPreview
-	running   chan struct{} // one active generation per board
-	quotaMu   sync.Mutex
-	callCount int // dispatched, for tests/diagnostics; no text stored
+	mu         sync.Mutex
+	enabled    bool
+	model      string
+	provider   cvassist.Provider
+	dailyCap   int
+	previews   map[string]*cvAIPreview
+	reviews    [cvAIMaxPreviews]cvAIReview
+	nextReview int
+	running    chan struct{} // one active generation per board
+	quotaMu    sync.Mutex
+	callCount  int // dispatched, for tests/diagnostics; no text stored
 }
 
-type cvAIPreview struct {
-	expires        time.Time
+// Successful reviews retain only scope and comparisons, never CV or JD text.
+// Per-board ring bounds memory independently of pending single-use previews.
+type cvAIReview struct {
+	id             string
 	scope          cvassist.Scope
 	jobID          int64
-	action         cvassist.Action
-	language       cvassist.Language
 	source         string
 	revision       int64
 	currentVersion int
 	docFingerprint string
 	jdFingerprint  string
-	model          string
-	projection     cvassist.Projection
-	doc            cvdoc.Document
+}
+
+type cvAIPreview struct {
+	cvAIReview
+	expires          time.Time
+	action           cvassist.Action
+	language         cvassist.Language
+	model            string
+	selection        []string
+	bulletTarget     *cvassist.TargetBinding
+	itemsFingerprint string
 }
 
 // ConfigureCVAssistFromEnv reads the operator configuration. Missing
@@ -262,34 +273,9 @@ type CVAssistPreview struct {
 // verifies the submitted snapshot/revision against it. Previewing an
 // untouched seed creates no draft.
 func (s *Service) resolveCVAssistDoc(ctx context.Context, scope cvassist.Scope, jobID int64, req CVAssistPreviewRequest) (CVDocState, string, error) {
-	var state CVDocState
-	var jd string
-	var err error
-	if scope == cvassist.ScopeMaster {
-		state, err = s.MasterCV(ctx)
-		if err != nil {
-			return state, "", err
-		}
-		if req.Source == "blank" && !state.Exists {
-			state.Document = cvdoc.Blank()
-		}
-	} else {
-		j, jerr := s.GetJob(ctx, jobID)
-		if jerr != nil {
-			return state, "", jerr
-		}
-		jd = j.FullJD
-		if jd == "" {
-			jd = j.Summary
-		}
-		source := req.Source
-		if source == "job_draft" {
-			source = "master"
-		}
-		state, err = s.JobCVDraft(ctx, jobID, source)
-		if err != nil {
-			return state, "", err
-		}
+	state, jd, err := s.readCVAssistDoc(ctx, scope, jobID, req.Source)
+	if err != nil {
+		return state, "", err
 	}
 	submitted := req.Document
 	submitted.Normalize()
@@ -306,6 +292,75 @@ func (s *Service) resolveCVAssistDoc(ctx context.Context, scope cvassist.Scope, 
 		return state, "", aiErr("stale", 409, "this draft was saved elsewhere; review the current content and try again")
 	}
 	return state, jd, nil
+}
+
+func (s *Service) readCVAssistDoc(ctx context.Context, scope cvassist.Scope, jobID int64, source string) (CVDocState, string, error) {
+	var state CVDocState
+	var jd string
+	var err error
+	if scope == cvassist.ScopeMaster {
+		state, err = s.MasterCV(ctx)
+		if err != nil {
+			return state, "", err
+		}
+		if source == "blank" && !state.Exists {
+			state.Document = cvdoc.Blank()
+		}
+	} else {
+		j, jerr := s.GetJob(ctx, jobID)
+		if jerr != nil {
+			return state, "", jerr
+		}
+		jd = j.FullJD
+		if jd == "" {
+			jd = j.Summary
+		}
+
+		if source == "job_draft" {
+			source = "master"
+		}
+		state, err = s.JobCVDraft(ctx, jobID, source)
+		if err != nil {
+			return state, "", err
+		}
+	}
+	return state, jd, nil
+}
+
+func (s *Service) freshCVAssistInputs(ctx context.Context, ref cvAIReview) (CVDocState, string, error) {
+	state, jd, err := s.readCVAssistDoc(ctx, ref.scope, ref.jobID, ref.source)
+	if err != nil {
+		return state, "", err
+	}
+	if state.Revision != ref.revision || state.CurrentVersion != ref.currentVersion ||
+		cvassist.DocumentFingerprint(state.Document) != ref.docFingerprint ||
+		cvassist.Fingerprint(jd) != ref.jdFingerprint {
+		return state, "", aiErr("stale", 409, "the CV or job changed after preview; preview again")
+	}
+	return state, jd, nil
+}
+
+// CVAssistCheckReview re-reads the inputs on Apply without another generation,
+// a quota charge, a draft write or a reusable dispatch token.
+func (s *Service) CVAssistCheckReview(ctx context.Context, jobID int64, reviewID string) error {
+	st, err := s.requireCVAI()
+	if err != nil {
+		return err
+	}
+	var ref cvAIReview
+	st.mu.Lock()
+	for _, r := range st.reviews {
+		if r.id == reviewID && r.jobID == jobID {
+			ref = r
+			break
+		}
+	}
+	st.mu.Unlock()
+	if ref.id == "" {
+		return aiErr("stale", 409, "this review is no longer available; preview again")
+	}
+	_, _, err = s.freshCVAssistInputs(ctx, ref)
+	return err
 }
 
 // CVAssistPreviewFor builds a preview for job scope (jobID > 0) or
@@ -382,17 +437,35 @@ func (s *Service) CVAssistPreviewFor(ctx context.Context, jobID int64, req CVAss
 		st.mu.Unlock()
 		return CVAssistPreview{}, aiErr("busy", 429, "too many outstanding previews; send or cancel one first")
 	}
+	// Retain canonical references only. Rebuild the reviewed evidence on Send.
+	refs := make([]string, len(proj.Items))
+	for i, item := range proj.Items {
+		refs[i] = item.Ref
+	}
+	var bullet *cvassist.TargetBinding
+	if req.BulletTarget != nil {
+		target := *req.BulletTarget
+		target.TargetRef = "T1"
+		bullet = &target
+	}
 	st.previews[id] = &cvAIPreview{
-		expires: expires, scope: scope, jobID: jobID, action: in.Action,
-		language: in.Language, source: req.Source, revision: state.Revision,
-		currentVersion: state.CurrentVersion,
-		docFingerprint: out.Fingerprint, jdFingerprint: cvassist.Fingerprint(jd),
-		model: st.model, projection: proj, doc: state.Document,
+		cvAIReview: cvAIReview{
+			id: id, scope: scope, jobID: jobID, source: req.Source, revision: state.Revision,
+			currentVersion: state.CurrentVersion, docFingerprint: out.Fingerprint, jdFingerprint: cvassist.Fingerprint(jd),
+		},
+		expires: expires, action: in.Action, language: in.Language,
+		model: st.model, selection: refs, bulletTarget: bullet, itemsFingerprint: cvAIItemsFingerprint(proj.Items),
 	}
 	st.mu.Unlock()
 	out.PreviewID = id
 	out.ExpiresAt = expires.Format(time.RFC3339)
 	return out, nil
+}
+
+func cvAIItemsFingerprint(items []cvassist.EvidenceItem) string {
+	// EvidenceItem contains only strings.
+	raw, _ := json.Marshal(items)
+	return cvassist.Fingerprint(string(raw))
 }
 
 // CVAssistRequirement is one requirement with its excerpt and evidence.
@@ -466,16 +539,15 @@ func (s *Service) CVAssistSuggest(ctx context.Context, jobID int64, previewID st
 		return CVAssistResult{}, aiErr("stale", 409, "the configured model changed; preview again")
 	}
 	// Revalidate scope and freshness against current server state.
-	req := CVAssistPreviewRequest{Action: string(rec.action), Language: string(rec.language),
-		Source: rec.source, Document: rec.doc, Revision: rec.revision}
-	state, jd, err := s.resolveCVAssistDoc(ctx, rec.scope, jobID, req)
+	state, jd, err := s.freshCVAssistInputs(ctx, rec.cvAIReview)
 	if err != nil {
 		return CVAssistResult{}, err
 	}
-	if cvassist.DocumentFingerprint(state.Document) != rec.docFingerprint ||
-		cvassist.Fingerprint(jd) != rec.jdFingerprint ||
-		state.CurrentVersion != rec.currentVersion {
-		return CVAssistResult{}, aiErr("stale", 409, "the CV or job changed after preview; preview again")
+	proj, err := cvassist.Project(cvassist.ProjectInput{
+		Doc: state.Document, JD: jd, Action: rec.action, Selection: rec.selection, BulletTarget: rec.bulletTarget,
+	})
+	if err != nil || proj.Oversized || cvAIItemsFingerprint(proj.Items) != rec.itemsFingerprint {
+		return CVAssistResult{}, aiErr("stale", 409, "the outgoing review data changed; preview again")
 	}
 	// One active generation per board, two per server.
 	select {
@@ -495,7 +567,7 @@ func (s *Service) CVAssistSuggest(ctx context.Context, jobID int64, previewID st
 	}
 	result, err := st.provider.Suggest(ctx, cvassist.Request{
 		Model: st.model, Action: rec.action, Language: rec.language,
-		Projection: rec.projection,
+		Projection: proj,
 	})
 	if err != nil {
 		return CVAssistResult{}, mapProviderError(ctx, err)
@@ -507,17 +579,10 @@ func (s *Service) CVAssistSuggest(ctx context.Context, jobID int64, previewID st
 	if !s.OnOwnComputer() {
 		return CVAssistResult{}, aiErr("forbidden", 403, "AI Tailor CV is owner-only in this pilot; your existing tools are unchanged")
 	}
-	stateAfter, jdAfter, err := s.resolveCVAssistDoc(ctx, rec.scope, jobID, req)
-	if err != nil {
+	if _, _, err := s.freshCVAssistInputs(ctx, rec.cvAIReview); err != nil {
 		return CVAssistResult{}, err
 	}
-	if cvassist.DocumentFingerprint(stateAfter.Document) != rec.docFingerprint ||
-		cvassist.Fingerprint(jdAfter) != rec.jdFingerprint ||
-		stateAfter.Revision != rec.revision ||
-		stateAfter.CurrentVersion != rec.currentVersion {
-		return CVAssistResult{}, aiErr("stale", 409, "the CV or job changed while suggestions were being prepared; preview again")
-	}
-	part, err := cvassist.PartitionResult(result, rec.projection.Evidence,
+	part, err := cvassist.PartitionResult(result, proj.Evidence,
 		rec.scope == cvassist.ScopeMaster)
 	if err != nil {
 		// Structurally invalid output is rejected as a unit; no partial
@@ -530,7 +595,7 @@ func (s *Service) CVAssistSuggest(ctx context.Context, jobID int64, previewID st
 		Requirements: []CVAssistRequirement{}, Suggestions: []CVAssistSuggestion{},
 		Questions: []CVAssistNote{}, Findings: []CVAssistNote{},
 	}
-	ev := rec.projection.Evidence
+	ev := proj.Evidence
 	for _, r := range part.Requirements {
 		evidence := []string{}
 		for _, ref := range r.CVRefs {
@@ -548,7 +613,7 @@ func (s *Service) CVAssistSuggest(ctx context.Context, jobID int64, previewID st
 	applicable := []cvassist.Suggestion{}
 	for _, sug := range part.Applicable {
 		candidate := append(append([]cvassist.Suggestion{}, applicable...), sug)
-		if _, err := cvassist.ApplySuggestions(rec.doc, rec.projection.Targets, candidate); err != nil {
+		if _, err := cvassist.ApplySuggestions(state.Document, proj.Targets, candidate); err != nil {
 			out.Questions = append(out.Questions, CVAssistNote{
 				Ref:  sug.TargetRef,
 				Text: "A proposed replacement was too long to save in this field, so it was not offered as a one-click edit. Shorten it manually if you want to use the idea.",
@@ -565,7 +630,7 @@ func (s *Service) CVAssistSuggest(ctx context.Context, jobID int64, previewID st
 		out.Suggestions = append(out.Suggestions, CVAssistSuggestion{
 			TargetRef: sug.TargetRef, Original: ev.Target[sug.TargetRef],
 			Replacement: sug.Replacement, Reason: sug.Reason, Evidence: evidence,
-			JobRefs: sug.JobRefs, Target: rec.projection.Targets[sug.TargetRef],
+			JobRefs: sug.JobRefs, Target: proj.Targets[sug.TargetRef],
 		})
 	}
 	for _, q := range part.Questions {
@@ -580,13 +645,17 @@ func (s *Service) CVAssistSuggest(ctx context.Context, jobID int64, previewID st
 			Ref: w.CVRef, Text: w.Text, Category: string(w.Category)})
 	}
 	// Deterministic local diagnostics ride along; they never call a model.
-	for _, d := range cvassist.DiagnoseDocument(rec.doc) {
+	for _, d := range cvassist.DiagnoseDocument(state.Document) {
 		out.Findings = append(out.Findings, CVAssistNote{Text: d.Text, Category: string(d.Code)})
 	}
 	remaining, _, err := s.cvAIRemaining(ctx)
 	if err == nil {
 		out.Remaining = remaining
 	}
+	st.mu.Lock()
+	st.reviews[st.nextReview] = rec.cvAIReview
+	st.nextReview = (st.nextReview + 1) % len(st.reviews)
+	st.mu.Unlock()
 	return out, nil
 }
 

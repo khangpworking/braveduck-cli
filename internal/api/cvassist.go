@@ -96,3 +96,22 @@ func (s *server) cvAISuggestMaster(w http.ResponseWriter, r *http.Request) {
 	out, err := s.svc.CVAssistSuggest(r.Context(), 0, in.PreviewID, in.Confirmed)
 	aiReply(w, out, err)
 }
+
+func (s *server) cvAICheckReview(w http.ResponseWriter, r *http.Request) {
+	private(w)
+	var id int64
+	if r.PathValue("id") != "" {
+		var ok bool
+		id, ok = pathID(w, r)
+		if !ok {
+			return
+		}
+	}
+	var in struct {
+		ReviewID string `json:"review_id"`
+	}
+	if !decodeAI(w, r, &in) {
+		return
+	}
+	aiReply(w, struct{}{}, s.svc.CVAssistCheckReview(r.Context(), id, in.ReviewID))
+}

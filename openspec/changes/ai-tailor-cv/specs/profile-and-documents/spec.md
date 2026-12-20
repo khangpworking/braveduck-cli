@@ -31,8 +31,8 @@ sending. No promise of local-only inference is made.
 - **THEN** no writing model is called and manual tools work unchanged
 
 #### Scenario: Hosted non-owner denied, even by direct POST
-- **WHEN** a hosted non-owner board calls the preview or suggest route
-  directly, bypassing the UI
+- **WHEN** a hosted non-owner board calls the preview, suggest or
+  apply-time check route directly, bypassing the UI
 - **THEN** the request is denied before any projection or model call, no
   CV or job data is disclosed, and the board's existing tools are
   unchanged
@@ -68,8 +68,24 @@ sending. No promise of local-only inference is made.
   clarification question instead
 
 #### Scenario: Stale inputs
-- **WHEN** the draft, job or version changed after preview
-- **THEN** stale suggestions are blocked and manual drafts stay recoverable
+- **WHEN** the draft, job or version changed after preview, or the
+  draft, master or job changed after results were displayed but
+  before the user applies selected suggestions
+- **THEN** freshness is rechecked at Apply time (job:
+  `POST /api/jobs/{id}/cv/ai/check`, master:
+  `POST /api/cv/master/ai/check`, each with the result's
+  `review_id`), stale suggestions are blocked with a stale (409)
+  response requiring a fresh review, and manual drafts stay
+  recoverable; the check itself never calls a model, never writes
+  a draft and is never charged against the generation budget
+
+#### Scenario: Preview retains metadata only
+- **WHEN** a preview is awaiting confirmation
+- **THEN** the server retains only selected item references,
+  scope/source/revision bindings and fingerprints in RAM, not the
+  raw document or projection, and on Send the projection is rebuilt
+  from freshly revalidated inputs and must match the displayed
+  items or the send is rejected as stale before any model call
 
 #### Scenario: Unavailable provider
 - **WHEN** the provider is missing, disabled or failing

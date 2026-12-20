@@ -33,7 +33,7 @@ Local keyword comparison (R-DOC10) remains local.
 | `BRAVEDUCK_CV_AI_MODEL` | Default `gpt-6.1-sol`. Fixed allowlist; an unlisted model is a configuration error, never an automatic switch. |
 | Endpoint | Fixed loopback CLIProxy `http://127.0.0.1:8317/v1/chat/completions`, non-streaming, strict JSON schema, no redirects, no environment proxy. |
 | Access | Local single-user and hosted owner only (`OnOwnComputer`). Non-owner hosted services never receive the provider configuration and are denied by direct POST too. |
-| Budget | One active generation per board, two per server, 20 dispatched requests per board per day, reset midnight Asia/Ho_Chi_Minh. Charged once at dispatch (including timeouts); never for preview, invalid input, pre-dispatch cancellation, duplicates or disabled requests. Only date+count are stored. |
+| Budget | One active generation per board, two per server, 20 dispatched requests per board per day, reset midnight Asia/Ho_Chi_Minh. Charged once at dispatch (including timeouts); never for preview, apply-time freshness checks, invalid input, pre-dispatch cancellation, duplicates or disabled requests. Only date+count are stored. |
 | Bounds | 45 s provider deadline, 1 MiB board request, 256 KiB upstream response, 18,000 visible CV and 8,000 JD Unicode code points per call. Oversized input is narrowed by the user, never silently truncated. |
 
 Missing configuration is a calm unavailable state; normal board
@@ -87,10 +87,40 @@ die on restart. Duplicate sends dispatch at most once. There are no
 silent retries; provider auth errors surface as a configuration
 problem, never a board logout.
 
+A pending preview retains only metadata in server RAM: the selected
+item references, scope/source/revision bindings and fingerprints of
+the document, job description and displayed outgoing items. It does
+not retain the raw document or projection. On **Send for
+suggestions** the projection is rebuilt from the freshly revalidated
+source and must match the displayed items fingerprint, or the send
+is rejected as stale (409) before any model call.
+
+Freshness is rechecked again at Apply time, not only when results
+return. Before applying selected edits the browser calls
+`POST /api/jobs/{id}/cv/ai/check` (job copy) or
+`POST /api/cv/master/ai/check` (master) with the result's
+`review_id`; the server re-verifies eligibility, scope and the
+latest draft/master/job inputs. The check never calls the model,
+never writes a draft and is never charged against the budget. A
+409 means the inputs changed (or the review record is gone) and a
+fresh review is required; a network failure keeps the selection so
+Apply can be retried. Each board remembers comparison metadata
+(scope and fingerprints only, never CV or JD text) for at most the
+32 most recent results in RAM, so a restart or eviction by newer
+results also requires a fresh review. This is a check at Apply
+time, per the approved design: autosave still checks the draft
+revision, but no shared transaction locks the job description and
+master until autosave completes.
+
 ## Diagnostics
 
 - Capabilities: `GET /api/cv/ai/capabilities` (local config and
   eligibility only, no provider call, no secret).
+- Routes: `POST /api/jobs/{id}/cv/ai/preview|suggest|check` and
+  `POST /api/cv/master/ai/preview|suggest|check`, all behind the
+  existing auth, owner-only eligibility and `Cache-Control: private,
+  no-store`. The `check` routes take `{review_id}` and only
+  re-verify freshness at Apply time.
 - Explicit operator connectivity check: run a synthetic preview/send
   in a disposable instance with the feature explicitly enabled. Use
   synthetic data only; never send real records for a smoke check.

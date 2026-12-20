@@ -226,7 +226,8 @@ function EditorBody({ job, close, registerClose }: {
 
   // Apply selected AI suggestions as one edit: one undo restores the
   // whole previous document. Stale targets reject the batch intact.
-  const applyAISelected = (selected: ReviewSuggestion[]): boolean => {
+  const applyAISelected = (selected: ReviewSuggestion[], expectedGen: number): boolean => {
+    if (contentGen.current !== expectedGen || closing.current) return false
     if (!docRef.current || savingVersion.current) return false
     try {
       edit(applyAssistSuggestions(docRef.current, selected))
