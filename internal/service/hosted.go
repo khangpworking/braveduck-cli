@@ -25,7 +25,12 @@ type HostedInfo struct {
 	// open on their own screen and paths are their own files, so what a
 	// shared server turns off (logins to job sites, assisted apply, CV
 	// files by path) stays on for them.
-	Owner bool `json:"owner,omitempty"`
+	Owner      bool `json:"owner,omitempty"`
+	MuseConfig bool `json:"-"`
+	MuseOnly   bool `json:"-"`
+	// MuseIncremental is the server-side rollout switch for incremental
+	// Facebook scans; off means every scan is a full 24-hour scan.
+	MuseIncremental bool `json:"-"`
 }
 
 // SetHosted marks s as one user's service on a shared server. Call it after

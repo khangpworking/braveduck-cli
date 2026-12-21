@@ -1,6 +1,8 @@
 package api
 
 import (
+	"github.com/khangpworking/braveduck-cli/internal/core/cvdoc"
+	"github.com/khangpworking/braveduck-cli/internal/core/jobs"
 	"github.com/khangpworking/braveduck-cli/internal/service"
 )
 
@@ -169,4 +171,72 @@ type NotificationTestReply struct {
 type ErrorReply struct {
 	Error string `json:"error"`
 	Code  string `json:"code,omitempty"`
+}
+
+// CVDocSaveRequest saves a master/draft document at a known revision.
+type CVDocSaveRequest struct {
+	Document cvdoc.Document `json:"document"`
+	Revision int64          `json:"revision"`
+}
+
+// CVCommitRequest freezes a job draft as the next version. DraftRevision
+// is the revision of the draft the user reviewed; if another tab autosaved
+// since, the commit conflicts (409) instead of freezing that tab's content.
+type CVCommitRequest struct {
+	ExpectedCurrent int    `json:"expected_current"`
+	DraftRevision   int64  `json:"draft_revision"`
+	RequestID       string `json:"request_id"`
+}
+
+// CVCommitReply is a commit's outcome: the version this request created
+// (or originally created, on a retry after a lost response), that
+// version's exact snapshot, the job's current version now (possibly
+// newer, if someone else committed since), and whether this was a replay.
+// The board judges the difference warning from this snapshot, never from
+// the editor's current content.
+type CVCommitReply struct {
+	Job            jobs.Job       `json:"job"`
+	Version        int            `json:"version"`
+	CurrentVersion int            `json:"current_version"`
+	Document       cvdoc.Document `json:"document"`
+	Replayed       bool           `json:"replayed"`
+}
+
+// CVVersionReply is one committed version's document and metadata.
+type CVVersionReply struct {
+	Document cvdoc.Document        `json:"document"`
+	Info     service.CVVersionInfo `json:"info"`
+}
+
+// CVExportRequest exports a document as JSON or Markdown.
+type CVExportRequest struct {
+	Document cvdoc.Document `json:"document"`
+	Format   string         `json:"format" tstype:"'json' | 'markdown'"`
+}
+
+// CVImportRequest parses existing CV text for review. For
+// POST /api/cv/import-json, Text is the raw content of an exported CV JSON
+// file; it is schema-validated and returned for review, never saved.
+type CVImportRequest struct {
+	Text string `json:"text"`
+}
+
+// CVImportReply is the parsed document. Text/Source are set when the
+// import came from the uploaded base CV (the extracted text, for review).
+type CVImportReply struct {
+	Document cvdoc.Document `json:"document"`
+	Text     string         `json:"text,omitempty"`
+	Source   string         `json:"source,omitempty"`
+}
+
+// CVPDFTextReply is the text extracted from the exported PDF.
+type CVPDFTextReply struct {
+	Text string `json:"text"`
+}
+
+// CVAssistSuggestRequest consumes one user-confirmed AI Tailor CV
+// preview. It carries no replacement inputs, model or instructions.
+type CVAssistSuggestRequest struct {
+	PreviewID string `json:"preview_id"`
+	Confirmed bool   `json:"confirmed"`
 }

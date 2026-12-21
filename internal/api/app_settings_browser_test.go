@@ -4,6 +4,8 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -257,14 +259,16 @@ func TestAppLocation(t *testing.T) {
 func TestAppSources(t *testing.T) {
 	ctx := context.Background()
 	vnw, cl := &countingCrawler{id: "vietnamworks"}, &countingCrawler{id: "careerlink"}
+	nghien := &countingCrawler{id: "nghienai"}
 	page, svc := settingsApp(t, appJobs(), 1280, func(svc *service.Service) {
-		svc.SetCrawlers(vnw, cl)
+		svc.SetCrawlers(vnw, cl, nghien)
 		svc.SetCrawlSchedule(ctx, "vietnamworks", 120)
 		svc.SetCrawlSchedule(ctx, "careerlink", 0)
 	})
 	openWin(t, page, "^Job sources$", "Job sources")
 	waitText(t, page.MustElement(`[role=dialog] [data-source="vietnamworks"]`), "VietnamWorks")
 	waitText(t, page.MustElement(`[role=dialog] [data-source="careerlink"]`), "Not checked yet")
+	waitText(t, page.MustElement(`[role=dialog] [data-source="nghienai"]`), "Nghiên AI")
 	check := page.MustElementR("[role=dialog] button", "^Check now$")
 	if !check.MustProperty("disabled").Bool() {
 		t.Fatal("Check now works with no search terms")
@@ -283,13 +287,15 @@ func TestAppSources(t *testing.T) {
 	waitUntil(t, func() bool { return every("careerlink") == 60 }, "the schedule wasn't saved")
 	toastSays(page, "CareerLink: every hour")
 
-	// Search terms arrive (from anywhere): Check now checks both sites.
+	// Search terms arrive (from anywhere): Check now checks all three sites.
 	svc.SetKeywords(ctx, keyword.Sets{"search_queries": {"n8n"}})
 	page.MustWait(`() => { const b = [...document.querySelectorAll("[role=dialog] button")].find(b => b.textContent.trim() === "Check now"); return b && !b.disabled }`)
 	tap(page, "[role=dialog] button", "^Check now$")
-	toastSays(page, "Found 2 new jobs.")
-	if vnw.calls.Load() == 0 || cl.calls.Load() == 0 {
-		t.Fatalf("Check now didn't check every site that's on: vietnamworks %d, careerlink %d", vnw.calls.Load(), cl.calls.Load())
+	toastSays(page, "Found 3 new jobs.")
+	for _, site := range []*countingCrawler{vnw, cl, nghien} {
+		if site.calls.Load() == 0 {
+			t.Errorf("Check now skipped %s", site.id)
+		}
 	}
 
 	// A failed check reads as words, and the warning offers Try again.
@@ -321,6 +327,43 @@ func TestAppRatingJevOptOut(t *testing.T) {
 	page.MustElement("[role=dialog] #rater-default").MustSelectAllText().MustInput("my-rater")
 	tap(page, "[role=dialog] [data-advanced] button", "^Save$")
 	waitUntil(t, func() bool { return must(svc.RatingConfig(ctx)).DefaultModel == "my-rater" }, "the rater wasn't saved")
+}
+
+// Cloudflare Access supplies a same-origin path, while other login
+// proxies may supply a full URL (covered by TestAppHosted).
+func TestAppAccessLogout(t *testing.T) {
+	for _, tc := range []struct {
+		lang, settings, logout string
+		width                  int
+	}{
+		{"en", "Settings", "Log out", 1280},
+		{"vi", "Cài đặt", "Đăng xuất", 375},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			t.Setenv("BRAVEDUCK_LANG", tc.lang)
+			page, _ := settingsApp(t, appJobs(), tc.width, func(svc *service.Service) {
+				svc.SetHosted(service.HostedInfo{User: "long-address-for-a-small-phone-screen@example.org", LogoutURL: "/cdn-cgi/access/logout"})
+			})
+			sheet := openSettings(page, tc.settings).MustParent()
+			waitText(t, sheet, "long-address-for-a-small-phone-screen@example.org")
+			origin := page.MustEval(`()=>location.origin`).Str()
+			href := page.MustEval(`(label)=>[...document.querySelectorAll('[role=dialog] a')].find(a=>a.textContent.trim()===label)?.href || ''`, tc.logout).Str()
+			want := origin + "/cdn-cgi/access/logout?returnTo=" + url.QueryEscape(origin+"/")
+			if href != want {
+				t.Fatalf("logout href = %q, want %q", href, want)
+			}
+			link := page.MustElementR("[role=dialog] a", "^"+tc.logout+"$")
+			link.MustWaitStable()
+			if !link.MustEval(`() => {
+				const b = this.getBoundingClientRect()
+				return b.width > 0 && b.height >= 40 && b.left >= 0 && b.right <= innerWidth
+			}`).Bool() {
+				t.Error("logout action is too small or clipped")
+			}
+			link.MustClick()
+			page.MustWait(`(href)=>location.href===href`, want)
+		})
+	}
 }
 
 // On a shared server: who is logged in and Log out, the agent key window,
@@ -466,6 +509,90 @@ func TestAppExportNotifyLanguage(t *testing.T) {
 	tap(openSettings(page, "Settings"), "button", "^Language")
 	tap(page, "[role=dialog] button", "^Tiếng Việt$")
 	page.MustElementR("nav button", "^Cài đặt$")
+}
+
+// The owner's Facebook group list shows what the last Muse scan did
+// (state, funnel, next due), in English and Vietnamese, at phone width.
+func TestAppFacebookMuseStatus(t *testing.T) {
+	ctx := context.Background()
+	setup := func(svc *service.Service) {
+		svc.SetHosted(service.HostedInfo{User: "owner", Owner: true, MuseConfig: true})
+		g, _, err := svc.FollowGroup(ctx, "https://www.facebook.com/groups/123456789/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc.SetGroupStatus(ctx, g.Key, "Synthetic Group", service.FBPublic, "")
+		svc.SetLeadCheck(ctx, "facebook", false)
+		svc.SetKeywords(ctx, keyword.Sets{"search_queries": {"developer"}, "negative_title": {"tester"}})
+		to := time.Now().Truncate(time.Hour)
+		_, err = svc.DeliverMuseScan(ctx, service.MuseDelivery{
+			Group: g.Key, WindowFrom: to.Add(-24 * time.Hour), WindowTo: to,
+			BatchID: "browser_quiet_01", Digest: sha256.Sum256([]byte("browser")), Complete: true,
+			Stats: &service.MuseScanStats{ScanID: "browser_scan_01", BatchIndex: 1, BatchCount: 1,
+				Mode: "full", Discovered: 12, Recruitment: 10, AlreadySeen: 10},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		g2, _, err := svc.FollowGroup(ctx, "https://www.facebook.com/groups/987654321/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc.SetGroupStatus(ctx, g2.Key, "Filter Test", service.FBPublic, "")
+		_, err = svc.DeliverMuseScan(ctx, service.MuseDelivery{
+			Group: g2.Key, WindowFrom: to.Add(-24 * time.Hour), WindowTo: to,
+			BatchID: "browser_filter_01", Digest: sha256.Sum256([]byte("filter")), Complete: true,
+			Posts: []service.GroupPost{
+				{URL: g2.URL + "posts/1/", Text: "Tuyển kế toán"},
+				{URL: g2.URL + "posts/2/", Text: "Designer"},
+				{URL: g2.URL + "posts/3/", Text: "Developer tester"},
+			},
+			Stats: &service.MuseScanStats{ScanID: "browser_scan_02", BatchIndex: 1, BatchCount: 1, Mode: "full", Discovered: 3, Recruitment: 3},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	page, _ := settingsApp(t, appJobs(), 375, setup)
+	d := openWin(t, page, "^Facebook groups$", "Facebook groups you follow")
+	row := d.MustElement(`[data-group="123456789"]`)
+	waitText(t, row, "Muse scan: completed — all recruitment posts already seen")
+	waitText(t, row, "Found 12 → recruitment 10 → already seen 10 → submitted 0 → imported 0 / duplicate 0 / filtered 0")
+	waitText(t, row, "Next due:")
+	if row.MustHas("[data-muse-filter-reasons]") {
+		t.Fatal("quiet scan shows filter reasons")
+	}
+	reasons := d.MustElement(`[data-group="987654321"] [data-muse-filter-reasons]`)
+	waitText(t, reasons, "No matching search term")
+	waitText(t, reasons, "Excluded title keyword")
+	if !strings.Contains(reasons.MustText(), "2") || !strings.Contains(reasons.MustText(), "1") {
+		t.Fatal(reasons.MustText())
+	}
+	if wide := page.MustEval(`() => document.documentElement.scrollWidth`).Int(); wide > 375 {
+		t.Errorf("page is %dpx wide on a 375px phone", wide)
+	}
+	closeWin(page)
+
+	t.Setenv("BRAVEDUCK_LANG", "vi")
+	page, _ = settingsApp(t, appJobs(), 375, setup)
+	tap(openSettings(page, "Cài đặt"), "button", "^Nhóm Facebook$")
+	d = winTitled(page, "Nhóm Facebook bạn theo dõi")
+	row = d.MustElement(`[data-group="123456789"]`)
+	waitText(t, row, "Quét Muse: hoàn tất — mọi bài tuyển dụng đều đã xem")
+	waitText(t, row, "Tìm thấy 12 → tuyển dụng 10 → đã xem 10")
+	reasons = d.MustElement(`[data-group="987654321"] [data-muse-filter-reasons]`)
+	waitText(t, reasons, "Không khớp từ khóa tìm kiếm")
+	waitText(t, reasons, "Tiêu đề chứa từ khóa loại trừ")
+	if wide := page.MustEval(`() => document.documentElement.scrollWidth`).Int(); wide > 375 {
+		t.Errorf("page is %dpx wide on a 375px phone (vi)", wide)
+	}
+	closeWin(page)
+
+	// Desktop width, English again.
+	t.Setenv("BRAVEDUCK_LANG", "en")
+	page, _ = settingsApp(t, appJobs(), 1280, setup)
+	d = openWin(t, page, "^Facebook groups$", "Facebook groups you follow")
+	waitText(t, d.MustElement(`[data-group="123456789"]`), "Muse scan: completed — all recruitment posts already seen")
 }
 
 // A scanner that stopped shows on the board itself, not only in Settings.

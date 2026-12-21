@@ -94,6 +94,15 @@ type Options struct {
 	// by path stay on for them. "" for a server nobody sits at.
 	Owner string
 
+	// MuseKeyHashFile enables the separate MCP endpoint. Delivery is opt-in.
+	MuseKeyHashFile string
+	MuseLive        bool
+	MuseConfig      bool
+	MuseOnly        bool // stop scheduled watcher discovery for the owner only
+	// MuseIncremental is the server-side rollout switch for incremental
+	// scans (requires MuseConfig). Off: every scan is full.
+	MuseIncremental bool
+
 	// Tick is how often each user's scheduler looks for due work (crawls,
 	// rating, sweeps, backups); 0 turns schedulers off (tests).
 	Tick time.Duration
@@ -104,6 +113,7 @@ type Server struct {
 	opts   Options
 	ctx    context.Context // ends every user's scheduler
 	cancel context.CancelFunc
+	muse   http.Handler
 	logins *loginUsers     // nil: no users file to check
 	access *accessVerifier // nil: the proxy names the user (UserHeader + Secret)
 
@@ -130,6 +140,16 @@ var validUser = regexp.MustCompile(`^[a-z0-9][a-z0-9._@-]{0,63}$`)
 func New(ctx context.Context, opts Options) (*Server, error) {
 	viaAccess := opts.AccessTeam != "" || opts.AccessAUD != ""
 	switch {
+	case opts.MuseOnly && !opts.MuseConfig:
+		return nil, errors.New("hosted: --muse-only requires --muse-config")
+	case opts.MuseIncremental && !opts.MuseConfig:
+		return nil, errors.New("hosted: --muse-incremental requires --muse-config")
+	case opts.MuseConfig && !opts.MuseLive:
+		return nil, errors.New("hosted: --muse-config requires --muse-live")
+	case opts.MuseLive && opts.MuseKeyHashFile == "":
+		return nil, errors.New("hosted: --muse-live requires --muse-key-hash-file")
+	case opts.MuseKeyHashFile != "" && !validUser.MatchString(strings.ToLower(strings.TrimSpace(opts.Owner))):
+		return nil, errors.New("hosted: the Muse connector requires a valid owner")
 	case opts.Dir == "":
 		return nil, errors.New("hosted: no users directory")
 	case !viaAccess && opts.UserHeader == "":
@@ -181,6 +201,18 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 			s.Close()
 			return nil, fmt.Errorf("hosted: open %s: %w", name, err)
 		}
+	}
+	if opts.MuseKeyHashFile != "" {
+		var svc *service.Service
+		if opts.MuseLive {
+			t := s.users[strings.ToLower(strings.TrimSpace(opts.Owner))]
+			if t == nil {
+				s.Close()
+				return nil, errors.New("hosted: live Muse delivery needs an existing owner board")
+			}
+			svc = t.svc
+		}
+		s.muse = museHandler(svc, opts.MuseConfig)
 	}
 	return s, nil
 }
@@ -241,6 +273,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusForbidden, "braveduck only answers through its login proxy")
 			return
 		}
+	}
+	if r.URL.Path == musePath {
+		s.serveMuse(w, r)
+		return
 	}
 	if r.URL.Path == MCPPath {
 		s.serveAgent(w, r)
@@ -348,8 +384,14 @@ func (s *Server) open(name string) (*tenant, error) {
 	}
 	svc := service.New(st)
 	svc.SetDataDir(dir)
-	svc.SetHosted(service.HostedInfo{User: name, LogoutURL: s.opts.LogoutURL, Owner: name == strings.ToLower(strings.TrimSpace(s.opts.Owner))})
+	owner := name == strings.ToLower(strings.TrimSpace(s.opts.Owner))
+	svc.SetHosted(service.HostedInfo{User: name, LogoutURL: s.opts.LogoutURL, Owner: owner, MuseConfig: owner && s.opts.MuseConfig, MuseOnly: owner && s.opts.MuseOnly, MuseIncremental: owner && s.opts.MuseIncremental})
 	svc.SetJevDailyLimit(s.opts.JevDaily)
+	if owner {
+		// AI Tailor CV pilot is owner-only; non-owner services never
+		// receive the provider configuration.
+		svc.ConfigureCVAssistFromEnv()
+	}
 	svc.SetMaxJobs(s.opts.MaxJobs)
 	svc.SetFBWatcher(s.opts.FBWatcher)
 	if s.opts.Companies != nil {

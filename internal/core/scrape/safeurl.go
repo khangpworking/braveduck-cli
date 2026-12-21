@@ -87,3 +87,9 @@ var publicClient = &http.Client{
 		IdleConnTimeout:     60 * time.Second,
 	},
 }
+
+// NewPublicClient shares the public-only dialer but has its own redirect policy.
+func NewPublicClient() *http.Client {
+	client := *publicClient
+	return &client
+}

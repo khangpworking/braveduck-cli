@@ -24,7 +24,7 @@ import { toast } from 'sonner'
 import type { Job } from '@/lib/api'
 import { LANGS, lang, setLang, type Lang } from '@/lib/i18n'
 import { canNotify, markSeen, notifyOn, setNotify } from '@/lib/notify'
-import { Q, S, download, hostedOf, type WindowName } from '@/lib/settings'
+import { Q, S, download, hostedOf, logoutHref, type WindowName } from '@/lib/settings'
 import { Deferred, WindowLoading } from '@/components/Deferred'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
@@ -36,6 +36,7 @@ import { Body, Win, useErr, type WinProps } from './parts'
 
 const ProfileWindow = lazy(() => import('./ProfileWindow').then(m => ({ default: m.ProfileWindow })))
 const CVWindow = lazy(() => import('./CVWindow').then(m => ({ default: m.CVWindow })))
+const CVMasterWindow = lazy(() => import('@/components/cv/CVEditor').then(m => ({ default: m.CVEditor })))
 const KeywordsWindow = lazy(() => import('./KeywordsWindow').then(m => ({ default: m.KeywordsWindow })))
 const SourcesWindow = lazy(() => import('./SourcesWindow').then(m => ({ default: m.SourcesWindow })))
 const LocationWindow = lazy(() => import('./LocationWindow').then(m => ({ default: m.LocationWindow })))
@@ -103,6 +104,7 @@ export function SettingsContent({ open, onOpenChange, jobs, win, setWin, show }:
   const setup = useQuery({ queryKey: Q.setup, queryFn: S.setup }).data
   const status = useQuery({ queryKey: Q.crawlStatus, queryFn: S.crawlStatus }).data
   const hosted = hostedOf(setup)
+  const logout = logoutHref(hosted?.logout_url, window.location.origin)
   const unhealthy = (status?.sources ?? []).filter(s => !s.healthy).length
 
   const toggleNotify = async () => {
@@ -124,7 +126,7 @@ export function SettingsContent({ open, onOpenChange, jobs, win, setWin, show }:
     setNotifyState(notifyOn())
   }
 
-  const win_ = (w: WindowName): WinProps => ({ open: win === w, onOpenChange: o => !o && setWin(null) })
+  const win_ = (w: WindowName): WinProps => ({ open: win === w, onOpenChange: o => !o && win === w && setWin(null) })
 
   return (
     <>
@@ -138,14 +140,16 @@ export function SettingsContent({ open, onOpenChange, jobs, win, setWin, show }:
           <SheetHeader bar>
             <SheetTitle>{t('Settings')}</SheetTitle>
             {hosted ? (
-              <SheetDescription>
-                <span className="mr-3">{t('Logged in as {user}', { user: hosted.user })}</span>
-                {hosted.logout_url && /^https?:\/\//i.test(hosted.logout_url) && (
-                  <a href={hosted.logout_url} className="font-medium text-primary underline underline-offset-4">
-                    {t('Log out')}
-                  </a>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <SheetDescription className="min-w-0 wrap-anywhere">
+                  {t('Logged in as {user}', { user: hosted.user })}
+                </SheetDescription>
+                {logout && (
+                  <Button asChild variant="outline">
+                    <a href={logout}>{t('Log out')}</a>
+                  </Button>
                 )}
-              </SheetDescription>
+              </div>
             ) : (
               <SheetDescription className="sr-only">{t('Settings')}</SheetDescription>
             )}
@@ -186,6 +190,7 @@ export function SettingsContent({ open, onOpenChange, jobs, win, setWin, show }:
       {([
         ['profile', ProfileWindow, t('Your profile')],
         ['cv', CVWindow, t('My CV')],
+        ['cv-master', CVMasterWindow, t('Master CV')],
         ['keywords', KeywordsWindow, t('Search terms')],
         ['sources', SourcesWindow, t('Job sources')],
         ['location', LocationWindow, t('Your location')],

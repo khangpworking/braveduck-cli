@@ -19,6 +19,9 @@ type_mappings:
   service.ProfileForm: "service.ProfileForm"
   service.ProfileFormOptions: "service.ProfileFormOptions"
   service.BaseCV: "service.BaseCV"
+  cvdoc.Document: "cvdoc.Document"
+  cvassist.EvidenceItem: "cvassist.EvidenceItem"
+  cvassist.TargetBinding: "cvassist.TargetBinding"
 packages:
   - path: "github.com/khangpworking/braveduck-cli/internal/core/jobs"
     output_path: "web/src/lib/gen/jobs.ts"
@@ -45,6 +48,8 @@ packages:
       - "location.go"
       - "apply.go"
       - "documents.go"
+      - "cvbuilder.go"
+      - "cvassist.go"
       - "rating.go"
       - "decision.go"
       - "notifications.go"
@@ -54,9 +59,21 @@ packages:
     frontmatter: |
       import type * as jobs from './jobs'
       import type * as store from './store'
+      import type * as cvdoc from './cvdoc'
+      import type * as cvassist from './cvassist'
   - path: "github.com/khangpworking/braveduck-cli/internal/api"
     output_path: "web/src/lib/gen/api.ts"
     include_files: ["wire.go"]
     frontmatter: |
       import type { Status } from './jobs'
       import type * as service from './service'
+      import type * as cvdoc from './cvdoc'
+      import type * as jobs from './jobs'
+  - path: "github.com/khangpworking/braveduck-cli/internal/core/cvassist"
+    output_path: "web/src/lib/gen/cvassist.ts"
+    include_files: ["contract.go", "projection.go"]
+    frontmatter: |
+      import type * as cvdoc from './cvdoc'
+  - path: "github.com/khangpworking/braveduck-cli/internal/core/cvdoc"
+    output_path: "web/src/lib/gen/cvdoc.ts"
+    include_files: ["cvdoc.go", "import.go"]

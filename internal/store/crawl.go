@@ -78,6 +78,12 @@ func (s *Store) RecordCrawlRun(ctx context.Context, name string, ok bool, errMsg
 // from before crawl-report existed (no last_success_at) fall back to "last
 // succeeded today".
 func (s *Store) CrawlStatus(ctx context.Context, now time.Time, defaultEvery map[string]int) (CrawlStatusView, error) {
+	return s.CrawlStatusWithMuse(ctx, now, defaultEvery, nil)
+}
+
+// CrawlStatusWithMuse uses a board-local, receipt-derived Facebook row in
+// place of shared scanner health. The saved-job count still comes from jobs.
+func (s *Store) CrawlStatusWithMuse(ctx context.Context, now time.Time, defaultEvery map[string]int, muse *CrawlSource) (CrawlStatusView, error) {
 	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	today := start.Format("2006-01-02")
 	from, to := start.UTC().Format(time.RFC3339), start.AddDate(0, 0, 1).UTC().Format(time.RFC3339)
@@ -128,6 +134,9 @@ func (s *Store) CrawlStatus(ctx context.Context, now time.Time, defaultEvery map
 		if err := crawlRows.Scan(&name, &lastSuccess, &lastRun, &successAt, &lastOK, &lastErr, &stored); err != nil {
 			return CrawlStatusView{}, err
 		}
+		if muse != nil && name == "facebook" {
+			continue
+		}
 		every := defaultEvery[name]
 		if stored.Valid {
 			every = int(stored.Int64)
@@ -157,5 +166,10 @@ func (s *Store) CrawlStatus(ctx context.Context, now time.Time, defaultEvery map
 		return CrawlStatusView{}, err
 	}
 
+	if muse != nil && (muse.LastRun != "" || muse.LastError != "" || counts["facebook"] != 0) {
+		row := *muse
+		row.Count = counts["facebook"]
+		sources = append(sources, row)
+	}
 	return CrawlStatusView{NewJobsToday: total, Date: today, Sources: sources}, nil
 }

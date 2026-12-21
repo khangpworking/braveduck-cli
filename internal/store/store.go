@@ -127,6 +127,35 @@ var migrations = []string{
 	   expires_at TEXT NOT NULL,
 	   sent_at    TEXT NOT NULL
 	 );`,
+	// 17: structured CV builder (openspec/changes/cv-builder). The master
+	// document and per-job drafts carry revision counters for optimistic
+	// concurrency; immutable snapshots key by (job, existing CV version)
+	// so structured and legacy Markdown versions share one numbering and
+	// one 30 cap. Historical Markdown files are untouched.
+	`CREATE TABLE IF NOT EXISTS cv_master (
+	   id         INTEGER PRIMARY KEY CHECK (id = 1),
+	   doc        TEXT NOT NULL,
+	   revision   INTEGER NOT NULL,
+	   updated_at TEXT NOT NULL
+	 );
+	 CREATE TABLE IF NOT EXISTS cv_drafts (
+	   job_id       INTEGER PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+	   doc          TEXT NOT NULL,
+	   revision     INTEGER NOT NULL,
+	   base_version INTEGER NOT NULL DEFAULT 0,
+	   updated_at   TEXT NOT NULL
+	 );
+	 CREATE TABLE IF NOT EXISTS cv_snapshots (
+	   job_id     INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+	   version    INTEGER NOT NULL,
+	   doc        TEXT NOT NULL,
+	   renderer   TEXT NOT NULL DEFAULT '',
+	   request_id TEXT NOT NULL DEFAULT '',
+	   created_at TEXT NOT NULL,
+	   PRIMARY KEY (job_id, version)
+	 );
+	 CREATE UNIQUE INDEX IF NOT EXISTS idx_cv_snapshots_request
+	   ON cv_snapshots(request_id) WHERE request_id <> '';`,
 }
 
 // Open opens (creating if needed) the database at path and migrates it to the
@@ -318,6 +347,21 @@ func (s *Store) Add(ctx context.Context, j jobs.Job, now time.Time) (int64, erro
 // insert are one write statement, including across separate database handles.
 // A non-positive limit leaves the board uncapped.
 func (s *Store) AddWithLimit(ctx context.Context, j jobs.Job, now time.Time, limit int) (int64, error) {
+	// Keep the write lock until a rejected insert is classified, so a racing
+	// deletion cannot turn a full-board error into a duplicate error.
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	id, err := insertJob(ctx, tx, j, now, limit)
+	if err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
+
+func insertJob(ctx context.Context, tx *sql.Tx, j jobs.Job, now time.Time, limit int) (int64, error) {
 	ts := now.UTC().Format(time.RFC3339)
 	if j.SavedAt == "" {
 		j.SavedAt = ts
@@ -336,13 +380,6 @@ func (s *Store) AddWithLimit(ctx context.Context, j jobs.Job, now time.Time, lim
 		 WHERE (? = '' OR NOT EXISTS (SELECT 1 FROM jobs WHERE url = ?))
 		 AND (? <= 0 OR (SELECT COUNT(*) FROM jobs) < ?)`,
 		strings.Join(writeCols, ","), ph)
-	// Keep the write lock until a rejected insert is classified, so a racing
-	// deletion cannot turn a full-board error into a duplicate error.
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx, q, append(writeArgs(j), j.URL, j.URL, limit, limit)...)
 	if err != nil {
 		return 0, err
@@ -365,7 +402,7 @@ func (s *Store) AddWithLimit(ctx context.Context, j jobs.Job, now time.Time, lim
 	if err != nil {
 		return 0, err
 	}
-	return id, tx.Commit()
+	return id, nil
 }
 
 // Get returns the job with the given id, or sql.ErrNoRows when absent.

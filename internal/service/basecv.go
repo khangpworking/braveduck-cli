@@ -49,6 +49,7 @@ func (s *Service) BaseCV(ctx context.Context) (cv BaseCV, ok bool, err error) {
 	if err := json.Unmarshal([]byte(v), &cv); err != nil {
 		return BaseCV{}, false, err
 	}
+	cv.Path = s.resolveDataPath(cv.Path, "cv")
 	if _, err := os.Stat(cv.Path); err != nil {
 		return BaseCV{}, false, nil // the file was removed by hand
 	}
@@ -157,9 +158,29 @@ func (s *Service) stageUpload(ctx context.Context, name string, data []byte, rep
 	return up, nil
 }
 
+// reanchorPending confines a journalled upload's paths to this data
+// directory's cv folder. The journal records absolute paths; after the
+// data directory moves (or in hosted mode, where each tenant has its
+// own), finishing or undoing must never rename or remove files in the
+// old location — whatever sits there now is not this upload's to touch.
+func (s *Service) reanchorPending(up pendingUpload) pendingUpload {
+	if s.profilePath == "" {
+		return up
+	}
+	up.CV.Path = s.resolveDataPath(up.CV.Path, "cv")
+	if up.Staged != "" {
+		up.Staged = filepath.Join(s.cvDir(), filepath.Base(up.Staged))
+	}
+	if up.Prev != "" {
+		up.Prev = s.resolveDataPath(up.Prev, "cv")
+	}
+	return up
+}
+
 // finishUpload moves the staged file to its name and records the CV, then
 // removes the old file (and the PDF printed from an old .md/.html CV).
 func (s *Service) finishUpload(ctx context.Context, up pendingUpload) error {
+	up = s.reanchorPending(up)
 	if err := os.Rename(up.Staged, up.CV.Path); err != nil {
 		if _, serr := os.Stat(up.CV.Path); !errors.Is(err, os.ErrNotExist) || serr != nil {
 			return err // moved already (an earlier finish) is fine
@@ -184,6 +205,7 @@ func (s *Service) finishUpload(ctx context.Context, up pendingUpload) error {
 
 // undoUpload drops a staged upload whose profile wasn't written.
 func (s *Service) undoUpload(ctx context.Context, up pendingUpload) {
+	up = s.reanchorPending(up)
 	_ = os.Remove(up.Staged)
 	_ = s.st.SetSetting(ctx, pendingUploadKey, "")
 }

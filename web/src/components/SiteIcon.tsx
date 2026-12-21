@@ -3,11 +3,12 @@
 import careerlink from '@/assets/sites/careerlink.png'
 import facebook from '@/assets/sites/facebook.png'
 import joboko from '@/assets/sites/joboko.png'
+import nghienai from '@/assets/sites/nghienai.png'
 import topcv from '@/assets/sites/topcv.png'
 import vietnamworks from '@/assets/sites/vietnamworks.png'
 import { cn } from '@/lib/utils'
 
-const ICONS: Record<string, string> = { careerlink, facebook, joboko, topcv, vietnamworks }
+const ICONS: Record<string, string> = { careerlink, facebook, joboko, nghienai, topcv, vietnamworks }
 
 /**
  * The site's icon, or nothing for a source without one. Next to the site's

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -14,7 +13,6 @@ import (
 	"github.com/khangpworking/braveduck-cli/internal/core/apply"
 	"github.com/khangpworking/braveduck-cli/internal/core/browser"
 	"github.com/khangpworking/braveduck-cli/internal/core/jobs"
-	"github.com/khangpworking/braveduck-cli/internal/core/markdown"
 	"github.com/khangpworking/braveduck-cli/internal/core/platform"
 )
 
@@ -103,8 +101,10 @@ func (s *Service) PrepareApply(ctx context.Context, id int64) (ApplyPrep, error)
 // applyCV is the CV file to upload for job j: its tailored CV printed to
 // PDF, or else the user's base CV.
 func (s *Service) applyCV(ctx context.Context, j jobs.Job) (string, error) {
-	md, _, err := s.CV(ctx, j.ID)
-	if err != nil {
+	// Only the committed version is ever sent — never an unsaved draft.
+	// The base CV is the fallback only when no tailored version exists; a
+	// broken committed CV is an error, never a silent swap.
+	if j.CVVersion == 0 {
 		path, err := s.baseCVFile(ctx)
 		if err != nil {
 			return "", err
@@ -114,12 +114,18 @@ func (s *Service) applyCV(ctx context.Context, j jobs.Job) (string, error) {
 		}
 		return path, nil
 	}
-	pdf, err := renderCVPDF(ctx, markdown.Page(j.Title, markdown.ToHTML(md)))
+	// Render exactly the version read for this apply (j.CVVersion), never
+	// "latest": a version committed after the job was read must not slip
+	// into a file named for the version the user reviewed.
+	if s.profilePath == "" {
+		return "", errors.New("no data dir configured")
+	}
+	pdf, _, err := s.JobCVPDF(ctx, j.ID, j.CVVersion)
 	if err != nil {
 		return "", fmt.Errorf("couldn't make the CV PDF: %w", err)
 	}
 	path := filepath.Join(filepath.Dir(s.profilePath), "cvs", fmt.Sprintf("job-%d-v%d.pdf", j.ID, j.CVVersion))
-	return path, os.WriteFile(path, pdf, 0o600)
+	return path, writeFileAtomic(path, pdf)
 }
 
 // AssistApply runs the whole assisted apply for job id: prepare, open the

@@ -265,13 +265,11 @@ func TestCVAndDraftAPI(t *testing.T) {
 	if resp := do(t, http.MethodPut, base+"/cv", `{"markdown":"# A\n\n## Experience\n- Go at Duck Co for five years, backend services"}`); resp.StatusCode != 200 {
 		t.Fatalf("put cv = %d", resp.StatusCode)
 	}
-	orig := renderPDF
-	t.Cleanup(func() { renderPDF = orig })
 	var gotHTML string
-	renderPDF = func(_ context.Context, html string) ([]byte, error) {
+	t.Cleanup(service.SwapPDFRenderer(func(_ context.Context, html string) ([]byte, error) {
 		gotHTML = html
 		return []byte("%PDF-1.4 fake"), nil
-	}
+	}))
 	resp = do(t, http.MethodGet, base+"/cv.pdf", "")
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "application/pdf" || !strings.HasPrefix(string(body), "%PDF") || !strings.Contains(gotHTML, "<h2>Experience</h2>") {

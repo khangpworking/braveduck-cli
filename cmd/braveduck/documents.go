@@ -8,8 +8,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/khangpworking/braveduck-cli/internal/core/browser"
-	"github.com/khangpworking/braveduck-cli/internal/core/markdown"
 	"github.com/khangpworking/braveduck-cli/internal/service"
 )
 
@@ -109,11 +107,10 @@ func cmdCV(ctx context.Context, svc *service.Service, args []string) error {
 		}
 		fmt.Printf("job #%d: tailored CV v%d saved (%s)\n", j.ID, j.CVVersion, j.CVPath)
 	case *pdf != "":
-		md, j, err := svc.CV(ctx, id)
+		out, j, err := svc.JobCVPDF(ctx, id, 0)
 		if err != nil {
 			return friendly(err, id)
 		}
-		out, err := browser.RenderPDF(ctx, markdown.Page(j.Title, markdown.ToHTML(md)))
 		if err != nil {
 			return err
 		}

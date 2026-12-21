@@ -23,9 +23,9 @@ when something breaks, with your data scrubbed out
 
 ## What it does
 
-- **Finds jobs.** Built-in crawlers for VietnamWorks and CareerLink run on a
-  schedule from your search terms; paste a TopCV, VietnamWorks, JobOKO,
-  CareerLink or Facebook link (or plain job text) to add one yourself.
+- **Finds jobs.** VietnamWorks, CareerLink and Nghiên AI are searched on a
+  schedule using your search terms. Paste a TopCV, VietnamWorks, JobOKO,
+  CareerLink, Nghiên AI or Facebook link (or plain job text) to add one yourself.
   Duplicates are caught however a job arrives.
 - **Rates them against you.** Upload your CV and say what you want; every job
   gets an A–F score with reasons — from Jev (TypeSafe's decision model) by
@@ -50,6 +50,8 @@ braveduck add https://www.topcv.vn/viec-lam/...   # TopCV, VietnamWorks, JobOKO,
 braveduck add https://www.facebook.com/groups/.../posts/.../ - < post.txt   # Facebook: link + post text
 braveduck keywords add search_queries "n8n" "marketing ai"   # what the crawlers search for
 braveduck crawl        # fetch new jobs now (they also run on a schedule while the board is up)
+braveduck crawl nghienai   # first two pages per term, newest first
+braveduck add https://nghien.ai/v/...   # use an individual posting, not the search page
 braveduck today        # what to act on now
 braveduck list --search "ky su ai"   # accents optional
 braveduck export --out jobs.csv      # every job as a spreadsheet (--json for full records)
@@ -125,7 +127,10 @@ deal-breakers. Rating stays off while the profile is empty.
 Scores are 1.0–5.0 with letters A–F; the reasons show on each card. Tailored
 CVs and emails are written the same bring-your-own-AI way (`braveduck cv <id>`,
 `braveduck draft <id>`): braveduck stores what your AI writes and never sends
-email itself.
+email itself. The CV editor also has an optional AI Tailor CV panel (off by
+default, owner-only on a shared server): it shows the exact data that would
+be sent, and suggestions change nothing until you select and apply them.
+See `docs/ai-tailor-cv-runbook.md`.
 
 ### Log in to job sites (sessions)
 

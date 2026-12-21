@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "requirements": [
+    {"job_ref": "J1", "priority": "required", "status": "supported", "cv_refs": ["C1"]},
+    {"job_ref": "J2", "priority": "preferred", "status": "unverified", "cv_refs": []}
+  ],
+  "suggestions": [
+    {"target_ref": "T1", "replacement": "Built 3 n8n workflows for the marketing team.", "reason": "Clarifies who used the workflows.", "cv_refs": ["C1"], "job_refs": ["J1"]}
+  ],
+  "questions": [
+    {"cv_ref": "C1", "text": "Did you measure the time saved by these workflows?"}
+  ],
+  "findings": []
+}

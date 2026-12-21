@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/khangpworking/braveduck-cli/internal/core/jobs"
 	"github.com/khangpworking/braveduck-cli/internal/store"
@@ -64,9 +65,16 @@ func (s *Service) CVBrief(ctx context.Context, id int64) (DocBrief, error) {
 	}
 	b.Instructions = cvInstructions
 	if j.CVPath != "" {
-		if prev, err := os.ReadFile(j.CVPath); err == nil {
-			b.Previous = string(prev)
+		// Same re-anchored path CV() reads: after the data dir moves, the
+		// brief must carry the current CV from the new location, never a
+		// stale copy left at the stored path. A committed file missing
+		// from this data directory (an incomplete restore) is a clear
+		// error, not a brief silently missing its previous version.
+		prev, err := os.ReadFile(s.resolveDataPath(j.CVPath, "cvs"))
+		if err != nil {
+			return b, fmt.Errorf("%w: the CV file is gone (%v)", ErrNotFound, err)
 		}
+		b.Previous = string(prev)
 	}
 	return b, nil
 }
@@ -95,10 +103,12 @@ const maxCVVersions = 30
 // <data dir>/cvs, private to the user.
 func (s *Service) SubmitCV(ctx context.Context, id int64, markdown string) (jobs.Job, error) {
 	markdown = strings.TrimSpace(markdown)
-	if len([]rune(markdown)) < 50 {
+	// R-DOC04 caps characters, not bytes: Vietnamese text must not hit the
+	// limit early. The HTTP payload cap (api decode, 1 MiB) is separate.
+	if utf8.RuneCountInString(markdown) < 50 {
 		return jobs.Job{}, fmt.Errorf("%w: the CV is empty or too short", ErrInvalid)
 	}
-	if len(markdown) > maxCVChars {
+	if utf8.RuneCountInString(markdown) > maxCVChars {
 		return jobs.Job{}, fmt.Errorf("%w: the CV is over %d characters", ErrInvalid, maxCVChars)
 	}
 	if _, err := s.GetJob(ctx, id); err != nil {
@@ -136,7 +146,7 @@ func (s *Service) CV(ctx context.Context, id int64) (string, jobs.Job, error) {
 	if j.CVPath == "" {
 		return "", j, fmt.Errorf("%w: no tailored CV for this job yet", ErrNotFound)
 	}
-	b, err := os.ReadFile(j.CVPath)
+	b, err := os.ReadFile(s.resolveDataPath(j.CVPath, "cvs"))
 	if err != nil {
 		return "", j, fmt.Errorf("%w: the CV file is gone (%v)", ErrNotFound, err)
 	}
@@ -206,7 +216,7 @@ func (s *Service) SubmitDraft(ctx context.Context, id int64, d Draft) (jobs.Job,
 	if d.Subject == "" || len(d.Subject) > 300 {
 		return jobs.Job{}, fmt.Errorf("%w: a subject (up to 300 characters) is required", ErrInvalid)
 	}
-	if len([]rune(d.Body)) < 20 || len(d.Body) > 20_000 {
+	if utf8.RuneCountInString(d.Body) < 20 || utf8.RuneCountInString(d.Body) > 20_000 {
 		return jobs.Job{}, fmt.Errorf("%w: the body must be 20-20000 characters", ErrInvalid)
 	}
 	raw, _ := json.Marshal(d)

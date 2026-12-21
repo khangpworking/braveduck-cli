@@ -25,10 +25,11 @@ export interface WinProps {
  * scrolls) and Footer (buttons). Its content only exists while it's open,
  * so each opening starts from what's saved.
  */
-export function Win({ open, onOpenChange, title, intro, wide, children, ...drop }: WinProps & {
+export function Win({ open, onOpenChange, title, intro, wide, full, children, ...drop }: WinProps & {
   title: string
   intro?: React.ReactNode
   wide?: boolean
+  full?: boolean
   children: React.ReactNode
 } & Pick<React.ComponentProps<'div'>, 'onDragOver' | 'onDrop' | 'onDragLeave'>) {
   const { t } = useTranslation()
@@ -47,7 +48,7 @@ export function Win({ open, onOpenChange, title, intro, wide, children, ...drop 
         onOpenAutoFocus={e => matchMedia('(pointer: coarse)').matches && e.preventDefault()}
         {...drop}
         layout="panel"
-        className={wide ? 'sm:max-w-2xl' : 'sm:max-w-lg'}
+        className={full ? 'sm:max-w-6xl' : wide ? 'sm:max-w-2xl' : 'sm:max-w-lg'}
       >
         <DialogHeader bar>
           <DialogTitle>{title}</DialogTitle>

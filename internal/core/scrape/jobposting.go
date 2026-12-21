@@ -107,6 +107,14 @@ func jobPostingFromNode(n map[string]any) JobPosting {
 		Description: cleanText(stripTags(str(n["description"]))),
 		Deadline:    deadlineDate(str(n["validThrough"])),
 	}
+	if jp.Location == "" && str(n["jobLocationType"]) == "TELECOMMUTE" {
+		jp.Location = "Remote"
+		if region, ok := n["applicantLocationRequirements"].(map[string]any); ok {
+			if name := cleanText(str(region["name"])); name != "" {
+				jp.Location += " (" + name + ")"
+			}
+		}
+	}
 	if jp.Email == "" {
 		jp.Email = emailRE.FindString(jp.Description)
 	}
@@ -383,6 +391,8 @@ func SourceFor(rawURL string) string {
 		return "joboko"
 	case strings.Contains(host, "careerlink"):
 		return "careerlink"
+	case strings.TrimSuffix(host, ".") == "nghien.ai":
+		return "nghienai"
 	case strings.Contains(host, "linkedin"):
 		return "linkedin"
 	case host == "":

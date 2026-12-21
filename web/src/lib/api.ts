@@ -34,10 +34,16 @@ export function setOnUnauthorized(f: () => void) {
   onUnauthorized = f
 }
 
-export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function api<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
   const url = path === '/api' || path.startsWith('/api/') ? path : '/api' + path
   const res = await fetch(url, {
     method,
+    signal,
     headers: {
       Authorization: `Bearer ${token}`,
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -84,6 +85,18 @@ func (s *Service) PauseGroup(ctx context.Context, key string, paused bool) (FBGr
 	if err != nil {
 		return FBGroup{}, err
 	}
+	if updated && !paused && s.museConfigured() {
+		// Reactivation forces the next scan to be a full one.
+		if raw, ok, err := s.st.Setting(ctx, museSummaryPrefix+key); err == nil && ok {
+			var sum museGroupSummary
+			if json.Unmarshal([]byte(raw), &sum) == nil && !sum.ForceFull {
+				sum.ForceFull = true
+				if b, err := json.Marshal(sum); err == nil {
+					_ = s.st.SetSetting(ctx, museSummaryPrefix+key, string(b))
+				}
+			}
+		}
+	}
 	if !updated {
 		return FBGroup{}, fmt.Errorf("%w: not following that group", ErrNotFound)
 	}
@@ -91,8 +104,40 @@ func (s *Service) PauseGroup(ctx context.Context, key string, paused bool) (FBGr
 	return g, err
 }
 
-// FBGroups lists the followed groups.
-func (s *Service) FBGroups(ctx context.Context) ([]FBGroup, error) { return s.st.FBGroups(ctx) }
+// FBGroups lists the followed groups. On the configured owner's board each
+// group also carries its Muse scan status; other boards (and the legacy
+// scanner paths) see the plain list, with no Muse health coupled in.
+func (s *Service) FBGroups(ctx context.Context) ([]FBGroup, error) {
+	groups, err := s.st.FBGroups(ctx)
+	if err != nil || !s.museConfigured() {
+		return groups, err
+	}
+	minutes, err := s.museMinutes(ctx)
+	if err != nil {
+		return groups, nil // status is best-effort; the list itself must load
+	}
+	_, sourceOn, err := s.museSource(ctx)
+	if err != nil {
+		return groups, nil
+	}
+	sets, err := s.st.AllKeywords(ctx)
+	if err != nil {
+		return groups, nil
+	}
+	enabled := sourceOn && minutes > 0 && len(facebookTerms(sets)) > 0
+	now := s.now()
+	for i := range groups {
+		if groups[i].Visibility == FBPublic && !s.musePublic(groups[i], now) {
+			groups[i].Visibility = FBChecking
+		}
+		state, err := s.museState(ctx, groups[i].Key, MuseGroup)
+		if err != nil {
+			continue
+		}
+		groups[i].Muse = museStatusFor(groups[i], state, now, minutes, enabled && groups[i].Visibility == FBPublic)
+	}
+	return groups, nil
+}
 
 // UnfollowGroup stops following a group (its jobs stay on the board).
 func (s *Service) UnfollowGroup(ctx context.Context, key string) error {
@@ -164,12 +209,7 @@ func (s *Service) IngestGroupPosts(ctx context.Context, key string, posts []Grou
 	if err != nil {
 		return 0, err
 	}
-	var terms []string
-	for _, t := range sets["search_queries"] {
-		if t = strings.TrimSpace(searchFold(t)); t != "" {
-			terms = append(terms, t)
-		}
-	}
+	terms := facebookTerms(sets)
 	if len(terms) == 0 {
 		return 0, nil // nothing to look for yet
 	}
@@ -181,30 +221,9 @@ func (s *Service) IngestGroupPosts(ctx context.Context, key string, posts []Grou
 		posts = posts[:MaxGroupPosts]
 	}
 	for _, p := range posts {
-		src, link, ok := scrape.SupportedLink(p.URL)
-		text := strings.TrimSpace(p.Text)
-		if !ok || src.ID != "facebook" || text == "" {
-			continue // the scanner names the group; a post needs its own Facebook link
-		}
-		if len(text) > maxPostChars {
-			text = text[:maxPostChars]
-		}
-		hay := searchFold(text)
-		matched := false
-		for _, t := range terms {
-			if strings.Contains(hay, t) {
-				matched = true
-				break
-			}
-		}
-		jp := scrape.ParsePost(text)
-		if !matched || !keyword.Filter(keyword.Job{Title: jp.Title, Description: text, Company: jp.Company}, sets).Keep {
+		j, reason := facebookJob(g, sets, terms, p)
+		if reason != "" {
 			continue
-		}
-		j := jobs.Job{
-			Title: nonEmpty(jp.Title, "Facebook post"), Company: jp.Company, Location: jp.Location,
-			Salary: jp.Salary, URL: link, FullJD: text, DiscoverySource: "facebook",
-			Notes: "From the Facebook group " + nonEmpty(g.Name, g.URL),
 		}
 		if len(board.find(j)) > 0 {
 			continue
@@ -227,3 +246,48 @@ func (s *Service) IngestGroupPosts(ctx context.Context, key string, posts []Grou
 
 // maxPostChars caps one post's text.
 const maxPostChars = 20_000
+
+func facebookTerms(sets keyword.Sets) []string {
+	var terms []string
+	for _, t := range sets["search_queries"] {
+		if t = strings.TrimSpace(searchFold(t)); t != "" {
+			terms = append(terms, t)
+		}
+	}
+	return terms
+}
+
+// facebookJob returns the first rejection category, or an empty string for a match.
+// Keep matched terms and free text out of diagnostic data.
+func facebookJob(g FBGroup, sets keyword.Sets, terms []string, p GroupPost) (jobs.Job, string) {
+	src, link, ok := scrape.SupportedLink(p.URL)
+	text := strings.TrimSpace(p.Text)
+	if !ok || src.ID != "facebook" || text == "" {
+		return jobs.Job{}, "invalid_post"
+	}
+	if len(text) > maxPostChars {
+		text = text[:maxPostChars]
+	}
+	hay := searchFold(text)
+	matched := false
+	for _, t := range terms {
+		if strings.Contains(hay, t) {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		return jobs.Job{}, "no_search_match"
+	}
+	jp := scrape.ParsePost(text)
+	decision := keyword.Filter(keyword.Job{Title: jp.Title, Description: text, Company: jp.Company}, sets)
+	if !decision.Keep {
+		return jobs.Job{}, decision.List
+	}
+	j := jobs.Job{
+		Title: nonEmpty(jp.Title, "Facebook post"), Company: jp.Company, Location: jp.Location,
+		Salary: jp.Salary, URL: link, FullJD: text, DiscoverySource: "facebook",
+		Notes: "From the Facebook group " + nonEmpty(g.Name, g.URL),
+	}
+	return j, ""
+}

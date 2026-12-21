@@ -64,7 +64,7 @@ func NewServer(svc *service.Service) *mcp.Server {
 	add(srv, "get_activity", "Recent activity-feed events (adds, moves, removals), newest first.", readOnly, t.getActivity)
 
 	// Writes.
-	add(srv, "add_job", "Save a job. Pass `content`: a link from TopCV, VietnamWorks, JobOKO or CareerLink (fetched and parsed), "+
+	add(srv, "add_job", "Save a job. Pass `content`: a job link from TopCV, VietnamWorks, JobOKO, CareerLink or Nghiên AI (nghien.ai/v/...) (fetched and parsed), "+
 		"a Facebook post link followed by the post's text (the link isn't opened), or a pasted job description. "+
 		"Links from other sites are refused. Or "+
 		"describe it field by field with `title` (+ optional company/url/salary/source/jd). "+

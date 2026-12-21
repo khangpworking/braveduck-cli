@@ -211,7 +211,6 @@ func (s *Service) crawlOnce(ctx context.Context, c crawl.Crawler) (CrawlResult, 
 			if firstErr == nil {
 				firstErr = fmt.Errorf("query %q: %w", q, err)
 			}
-			continue
 		}
 		for _, l := range ls {
 			if seen[l.URL] {
@@ -219,6 +218,11 @@ func (s *Service) crawlOnce(ctx context.Context, c crawl.Crawler) (CrawlResult, 
 			}
 			seen[l.URL] = true
 			res.Found++
+			// KnownSkipper can return just the URL, with nothing left to filter.
+			if l.Title == "" && len(board.find(jobs.Job{URL: l.URL})) > 0 {
+				res.Duplicates++
+				continue
+			}
 			if d := keyword.Filter(keyword.Job{Title: l.Title, Description: l.Description, Company: l.Company}, sets); !d.Keep {
 				res.Filtered++
 				continue
@@ -239,6 +243,9 @@ func (s *Service) crawlOnce(ctx context.Context, c crawl.Crawler) (CrawlResult, 
 				board.add(saved)
 				res.Added++
 			}
+		}
+		if errors.Is(err, crawl.ErrRateLimited) {
+			break
 		}
 	}
 	// Every query failing is a failed run; a partial failure still counts as
@@ -270,6 +277,7 @@ func (s *Service) builtinSources() map[string]int {
 
 // SourceSchedule is one source's fetch setting.
 type SourceSchedule struct {
+	Muse            bool   `json:"muse,omitempty"`
 	Source          string `json:"source"`
 	Name            string `json:"name"`              // what the board calls it
 	EveryMinutes    int    `json:"every_minutes"`     // 0 = off
@@ -338,7 +346,7 @@ func (s *Service) minEveryMinutes(isBuiltin bool) int {
 }
 
 func (s *Service) sourceSchedule(source string, every int, isBuiltin, configured bool) SourceSchedule {
-	return SourceSchedule{Source: source, Name: sourceName(source), EveryMinutes: every, MinEveryMinutes: s.minEveryMinutes(isBuiltin),
+	return SourceSchedule{Muse: s.museConfigured() && source == "facebook", Source: source, Name: sourceName(source), EveryMinutes: every, MinEveryMinutes: s.minEveryMinutes(isBuiltin),
 		Builtin: isBuiltin, Task: isTaskSource(source), Configured: configured}
 }
 
@@ -350,6 +358,9 @@ func (s *Service) CrawlSchedules(ctx context.Context) ([]SourceSchedule, error) 
 		return nil, err
 	}
 	known := map[string]bool{}
+	if s.museConfigured() {
+		known["facebook"] = true
+	}
 	builtin := s.builtinSources()
 	for id := range builtin {
 		known[id] = true
@@ -366,7 +377,9 @@ func (s *Service) CrawlSchedules(ctx context.Context) ([]SourceSchedule, error) 
 	for src := range known {
 		def, isBuiltin := builtin[src]
 		every, configured := stored[src]
-		if !configured && isBuiltin {
+		if !configured && s.museConfigured() && src == "facebook" {
+			every = defaultMuseMinutes
+		} else if !configured && isBuiltin {
 			every = def
 		}
 		out = append(out, s.sourceSchedule(src, every, isBuiltin, configured))

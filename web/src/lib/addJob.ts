@@ -16,7 +16,7 @@ export function pasteKind(v: string): PasteKind {
 }
 
 const PASTE_MSG: Record<Exclude<PasteKind, 'empty'>, string> = {
-  group: N_('A Facebook group: braveduck will look for jobs in it every day'),
+  group: N_('Follow this Facebook group to get job posts once it is verified as public.'),
   link: N_('A link to a job posting: ready to add'),
   text: N_('The text of a posting: ready to add'),
   short: N_('Paste a little more'),

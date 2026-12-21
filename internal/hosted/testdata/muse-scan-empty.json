@@ -1,0 +1,22 @@
+{
+  "source": "facebook_group",
+  "group_id": "123456789",
+  "group_name": "Synthetic Group",
+  "window": {
+    "from": "2026-12-17T14:00:00+07:00",
+    "to": "2026-12-18T14:00:00+07:00"
+  },
+  "complete": true,
+  "posts": [],
+  "batch_id": "example_20261218_1400_a_01",
+  "dry_run": false,
+  "scan_stats": {
+    "scan_id": "example_20261218_1400_a",
+    "batch_index": 1,
+    "batch_count": 1,
+    "mode": "full",
+    "discovered": 12,
+    "recruitment": 10,
+    "already_seen": 10
+  }
+}

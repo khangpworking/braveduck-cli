@@ -34,6 +34,7 @@ var (
 	ErrNotFound  = errors.New("no such job")
 	ErrInvalid   = errors.New("invalid input")
 	ErrDuplicate = store.ErrDuplicateURL
+	ErrConflict  = store.ErrCVConflict
 )
 
 // Stages are the board's lanes, in order (declared in core/jobs).
@@ -56,11 +57,13 @@ type Service struct {
 	reg         companyFinder  // see SetCompanyRegister
 	distRunning atomic.Bool    // an UpdateDistances pass is running
 	coRunning   atomic.Bool    // an UpdateCompanies pass is running
+	museMu      sync.Mutex     // serialize retries before lead checks
 	jevMu       sync.Mutex     // makes checking and counting a Jev call one step
 	syncTurn    chan struct{}  // one TopCV sync at a time (takeSyncTurn)
 	paused      func() bool    // see SetSchedulerPaused
 	backupWait  time.Duration  // after a failed daily backup: wait before the next try (backupIfDue)
 	backupNext  time.Time      // no daily backup try before this
+	cvAI        *cvAIState     // see ConfigureCVAssistFromEnv
 	notifyCfgMu sync.Mutex     // serializes read-modify-write of notification settings and secrets
 	notifyRunMu sync.Mutex     // serializes daily notification evaluation and dispatch
 
@@ -177,6 +180,9 @@ func (s *Service) AddFromContent(ctx context.Context, content string) (jobs.Job,
 
 	src, canonical, ok := scrape.SupportedLink(link)
 	if !ok {
+		if scrape.SourceFor(link) == "nghienai" {
+			return jobs.Job{}, fmt.Errorf("%w: paste an individual Nghiên AI job link (nghien.ai/v/...) or run the Nghiên AI crawler", ErrInvalid)
+		}
 		return jobs.Job{}, fmt.Errorf("%w: braveduck reads links from %s — for another site, paste the job's text instead",
 			ErrInvalid, scrape.SourceNames())
 	}
@@ -272,6 +278,19 @@ func (s *Service) addQuiet(ctx context.Context, j jobs.Job) (jobs.Job, error) {
 // save applies the rules every new job gets and stores it. leadCheck runs the
 // Jev lead check for the sources it's on for.
 func (s *Service) save(ctx context.Context, j jobs.Job, leadCheck bool) (jobs.Job, error) {
+	j = s.prepareJob(ctx, j, leadCheck)
+	id, err := s.st.AddWithLimit(ctx, j, s.now(), s.maxJobs)
+	if errors.Is(err, store.ErrJobLimit) {
+		return jobs.Job{}, fmt.Errorf("%w: the board is full (%d jobs) — delete some old ones first", ErrInvalid, s.maxJobs)
+	}
+	if err != nil {
+		return jobs.Job{}, err
+	}
+	return s.st.Get(ctx, id)
+}
+
+// prepareJob may call the configured lead checker. Keep it outside database transactions.
+func (s *Service) prepareJob(ctx context.Context, j jobs.Job, leadCheck bool) jobs.Job {
 	j.Status = jobs.StageSaved
 	j.ScoreStatus = jobs.ScorePending // waiting for a rater
 	if j.DiscoverySource == "" && j.URL != "" {
@@ -295,14 +314,7 @@ func (s *Service) save(ctx context.Context, j jobs.Job, leadCheck bool) (jobs.Jo
 		}
 	}
 
-	id, err := s.st.AddWithLimit(ctx, j, s.now(), s.maxJobs)
-	if errors.Is(err, store.ErrJobLimit) {
-		return jobs.Job{}, fmt.Errorf("%w: the board is full (%d jobs) — delete some old ones first", ErrInvalid, s.maxJobs)
-	}
-	if err != nil {
-		return jobs.Job{}, err
-	}
-	return s.st.Get(ctx, id)
+	return j
 }
 
 // SetMaxJobs caps the jobs on this board (a shared server's disk is
@@ -526,8 +538,17 @@ func (s *Service) SetKeywords(ctx context.Context, sets keyword.Sets) (keyword.S
 
 // CrawlStatus reports per-source crawl health and today's find count.
 func (s *Service) CrawlStatus(ctx context.Context) (store.CrawlStatusView, error) {
-	v, err := s.st.CrawlStatus(ctx, s.now(), s.builtinSources())
+	now := s.now()
+	var muse *store.CrawlSource
+	if s.MuseOnly() {
+		row, err := s.museCrawlHealth(ctx, now)
+		if err != nil {
+			return store.CrawlStatusView{}, err
+		}
+		muse = &row
+	}
 	builtin := s.builtinSources()
+	v, err := s.st.CrawlStatusWithMuse(ctx, now, builtin, muse)
 	noTerms := s.noSearchTerms(ctx)
 	for i, src := range v.Sources {
 		v.Sources[i].Task = isTaskSource(src.Name)

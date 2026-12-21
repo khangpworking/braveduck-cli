@@ -217,3 +217,20 @@ func TestDeleteJobRemovesItsCVs(t *testing.T) {
 		t.Fatalf("left in cvs/: %v, want %v", names, want)
 	}
 }
+
+// R-DOC04: the 100,000 cap counts characters. Vietnamese runes are 3 bytes
+// each, so a byte count would reject a CV a third of the allowed length.
+func TestSubmitCVVietnameseCharacterBoundary(t *testing.T) {
+	s, id := docSvc(t)
+	ctx := context.Background()
+	for _, n := range []int{99_999, 100_000} {
+		j, err := s.SubmitCV(ctx, id, strings.Repeat("ế", n))
+		if err != nil {
+			t.Fatalf("%d Vietnamese characters rejected: %v", n, err)
+		}
+		_ = j
+	}
+	if _, err := s.SubmitCV(ctx, id, strings.Repeat("ế", 100_001)); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("100,001 Vietnamese characters = %v, want ErrInvalid", err)
+	}
+}

@@ -29,6 +29,11 @@ func TestSupportedLink(t *testing.T) {
 
 	for _, in := range []string{
 		"https://www.linkedin.com/jobs/view/1",
+		"https://nghien.ai.evil.example/v/job",
+		"https://other.nghien.ai/v/job",
+		"https://nghien.ai/v/..%2fadmin",
+		"https://nghien.ai/viec-lam?page=2",
+		"https://nghien.ai/v/",
 		"https://topcv.vn.evil.example/job", // the site's name, but not its domain
 		"https://notfacebook.com/groups/1/posts/2/",
 		"http://127.0.0.1:6379/",

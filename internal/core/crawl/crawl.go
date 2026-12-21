@@ -32,6 +32,7 @@ type Crawler interface {
 	// Name is the source id: the job's discovery_source and the schedule key.
 	Name() string
 	// Search returns the newest listings for query, newest first.
+	// Listings returned alongside an error are usable partial results.
 	Search(ctx context.Context, query string) ([]Listing, error)
 }
 
@@ -44,7 +45,7 @@ type KnownSkipper interface {
 
 // Builtin returns braveduck's own crawlers.
 func Builtin() []Crawler {
-	return []Crawler{NewVietnamWorks(), NewCareerLink()}
+	return []Crawler{NewVietnamWorks(), NewCareerLink(), NewNghienAI()}
 }
 
 var (
