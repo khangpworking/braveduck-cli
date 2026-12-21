@@ -35,8 +35,9 @@
 
 - [x] 5.1 Contract fixtures, operator runbook, owner-forwardable message
   checked against the implemented contract.
-- [ ] 5.2 Owner review of this change (including R-CRW11 cap question and
-  archiving R-HST12-14 drafts) before any deploy.
+- [x] 5.2 Owner reviewed the per-delivery interpretation of R-CRW11 and
+  authorized rollout. Archive the pilot and delivery rules in order
+  before R-HST15 and R-HST16.
 - [ ] 5.3 Rollout per runbook gates; watcher retirement separately.
 
 ## 6. Owner review of da561d4 (seven regression checks)
@@ -53,3 +54,12 @@
 - [x] 6.7 Validator enforces the actual `[scan_from, to)` interval.
 - [x] 6.8 R-CRW11 interpretation documented for owner confirmation;
   201 submissions across 21 parts tested without truncation.
+
+
+## Operator follow-up at archive on 2026-12-21
+
+The owner board uses Muse for scheduled discovery with the shared
+Facebook interval. The watcher still verifies visibility and handles
+manual reads. Incremental scanning remains off. Task 5.3 keeps the
+remaining operational checks in docs/facebook-discovery-runbook.md open.
+This archive does not retire the watcher or enable incremental scans.

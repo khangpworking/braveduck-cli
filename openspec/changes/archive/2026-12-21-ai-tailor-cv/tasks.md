@@ -14,8 +14,8 @@
 - [x] Rendered disconnected review component with EN/VI, keyboard and
       375px stacking tests (static fixture, not wired into the editor)
 - [x] OWNER DECISION: narrow R-DOC06 exception APPROVED by owner Khang
-      on 2026-12-20, exactly as drafted (see proposal.md). Production
-      AI, real-CV transmission, merge/push/deploy NOT approved.
+      on 2026-12-20, exactly as drafted (see proposal.md). That
+      decision covered the rule only. See the rollout entry below.
 - [x] 6de1a7d review repair: 6 findings fixed before model wiring
       (review-bound selection, money claim, unbound evidence,
       requirement grounding, master job_refs, bullet target);
@@ -38,6 +38,9 @@
       findings before the fix, full verification PASS with fake
       provider (web 124 tests, go vet/test, race service+api,
       check-service/check/check-after/check-metadata, openspec
-      strict). Real CLIProxy smoke remains the e57691d result,
-      not re-confirmed on this repair.
-- [ ] Separate owner deployment decision (never implied by this draft)
+      strict).
+- [x] Repeated the synthetic CLIProxy smoke on 47bbd16. All ten cases
+      passed, including eight Apply checks without a second charge.
+- [x] The owner authorized the hosted pilot on 2026-12-20. Guest requests
+      were denied on isolated boards. PR #158 landed on 2026-12-21
+      after all five checks passed. The deployed build remained 47bbd16.

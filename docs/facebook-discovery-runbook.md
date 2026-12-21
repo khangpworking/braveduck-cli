@@ -200,11 +200,10 @@ range. Overdue = shared due time plus a 15-minute grace period with no
 new report, or a pending scan older than the grace period. Empty
 successes stay silent; no notifications are sent.
 
-### R-CRW11 hand-over cap — interpretation for owner confirmation
+### R-CRW11 hand-over cap
 
-R-CRW11 caps a hand-over at 200 posts. Interpretation implemented here,
-pending owner confirmation: each separately committed MCP delivery is one
-hand-over. A Muse part carries at most ten posts, well under the cap, and
+R-CRW11 caps a hand-over at 200 posts. Each separately committed MCP delivery
+counts as one hand-over. A Muse part carries at most ten posts, well under the cap, and
 there is **no** 200-post aggregate cutoff across the parts of a scan
 (verified with 201 submissions across 21 parts, none truncated); the
 binding limits remain ten per part and tenant job capacity. The legacy

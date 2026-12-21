@@ -1,10 +1,10 @@
 # AI Tailor CV — operator runbook
 
-Status: implemented on branch `feat/ai-tailor-cv` under the narrow
-R-DOC06 exception approved by the owner on 2026-12-20
-(`openspec/changes/ai-tailor-cv/`). **Production AI is not enabled by
-this document.** Merge, push, deploy and enabling the feature in
-production each require a separate explicit owner decision.
+The owner approved the narrow R-DOC06 exception on 2026-12-20.
+See [the current rule](../openspec/specs/profile-and-documents/spec.md)
+and [the archived proposal](../openspec/changes/archive/2026-12-21-ai-tailor-cv/proposal.md).
+The operator must opt in separately on each deployment. This runbook
+does not authorize a rollout or use of real CVs in tests.
 
 ## What it does
 
