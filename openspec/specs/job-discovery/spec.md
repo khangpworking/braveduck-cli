@@ -1,16 +1,24 @@
 # job-discovery Specification
 
 ## Purpose
-Finding new jobs without the user pasting them: braveduck's own crawlers for VietnamWorks and CareerLink, the keyword lists that steer and filter them, per-source schedules, run reports from external tools, and followed Facebook groups whose public posts a scanner hands over.
+BraveDuck searches VietnamWorks, CareerLink and Nghiên AI using the user's keywords. This specification also covers filters, schedules, run reports from external tools and how the board handles public posts from followed Facebook groups, including Muse scan status.
 
 ## Requirements
 
 ### Requirement: R-CRW01 Built-in crawlers use the user's search terms
-braveduck SHALL ship two built-in crawlers, `vietnamworks` and `careerlink`, which search for every term in the `search_queries` keyword list. With no search terms, a crawl started by hand MUST fail with a hint to add terms, and scheduled crawls SHALL be skipped without being reported as failing.
+BraveDuck SHALL ship three built-in crawlers, `vietnamworks`, `careerlink` and `nghienai`, which search for every term in the `search_queries` keyword list. With no search terms, a crawl started by hand MUST fail with a hint to add terms, and scheduled crawls SHALL be skipped without being reported as failing.
 
 #### Scenario: No search terms yet
 - **WHEN** the user runs `braveduck crawl vietnamworks` with an empty `search_queries` list
 - **THEN** the command fails and says how to add search terms
+
+#### Scenario: Matching Nghiên AI jobs span two pages
+- **WHEN** the user searches Nghiên AI and a job appears on both the first and second result pages
+- **THEN** BraveDuck considers jobs from both pages and saves the repeated job at most once
+
+#### Scenario: Search response has no readable results
+- **WHEN** the only Nghiên AI search returns an unrecognizable page instead of results or an explicit empty state
+- **THEN** the crawl reports a failure
 
 ### Requirement: R-CRW02 Keyword filters
 Crawled listings SHALL pass four filter lists, in order: `positive_title` (when not empty, the title must contain one of its terms), `negative_title`, `negative_content` (title or description) and `negative_company`, each rejecting on any match. Matching SHALL ignore case and Vietnamese accents. Every list MUST start empty on a new board.
@@ -102,3 +110,44 @@ Owner decision, 2026-12-02 (Q10): "warn every time the group turns private" (not
 #### Scenario: Private again
 - **WHEN** a group turned private, then public, then private again
 - **THEN** the activity feed has two notices for it
+
+### Requirement: R-CRW13 Per-group Muse scan status
+
+On the configured owner's board, the Facebook group list SHALL show each
+group's Muse scan state, last successful scan, next due, new jobs, funnel
+counts and failure streak. Other boards and the legacy scanner status
+MUST NOT gain or share this status, and no new dashboard or schedule
+controls are added.
+
+#### Scenario: Quiet group explained
+
+- **WHEN** a complete scan discovers 12 posts, 10 recruitment, all 10
+  already seen
+- **THEN** the group shows completed/all-seen with the funnel
+  discovered → recruitment → already seen → submitted → imported /
+  duplicate / filtered, instead of an unexplained empty heartbeat
+- **AND** states distinguish never reported, history unknown, disabled, paused, pending,
+  overdue, incomplete, no recruitment, all seen, all filtered, all
+  duplicate and imported, in English and Vietnamese
+
+#### Scenario: Overdue and unavailable counts
+
+- **WHEN** the shared due time plus a 15-minute grace period passes with
+  no new report, or a pending scan exceeds the grace period
+- **THEN** the group shows overdue with the localized safe failure
+  category (never raw client error text) and consecutive failure count
+- **AND** missing historical counts show as unavailable, not zero, and
+  incremental counts are labelled as covering the scanned range
+
+#### Scenario: Other board
+
+- **WHEN** a non-owner board lists its Facebook groups
+- **THEN** no Muse scan status is present
+
+#### Scenario: Explain the first filter that excluded each post
+
+- **WHEN** a new Muse report contains filtered recruitment posts
+- **THEN** each filtered result identifies its first failed check in the existing order of search terms, required title, excluded title, excluded content and excluded company
+- **AND** the owner's group status counts each post once across all received parts, including after retry, with no matched keyword or post text in the breakdown
+- **AND** older filtered results without a recorded reason remain unclassified and the board shows the unavailable count
+- **AND** imported and duplicate posts have no filter reason, and filtered posts remain eligible for later scans

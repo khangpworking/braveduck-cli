@@ -7,7 +7,7 @@ import type * as cvdoc from './cvdoc'
 Package cvassist holds the AI Tailor CV contract: typed request/result
 shapes, evidence projection, strict output validation, local diagnostics
 and the provider boundary. The owner approved the narrow R-DOC06
-exception on 2026-12-20 (openspec/changes/ai-tailor-cv): suggestions may
+exception on 2026-12-20 (openspec/specs/profile-and-documents/spec.md). Suggestions may
 be requested from an explicitly configured provider only after the user
 reviews the exact outgoing data, the feature is off by default, and
 every result requires individual review before it can change a draft.

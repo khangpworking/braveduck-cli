@@ -48,8 +48,7 @@ New pure-Go `internal/core/cvassist` contracts, service/API routes behind
 existing auth, editor review components, EN/VI strings, runbook and
 third-party notices (ResumeSkills MIT, pinned). No schema migration, no
 transcript storage, no new MCP tool. Owner decision on the R-DOC06
-exception was approved 2026-12-20; a separate deployment decision
-remains pending and is not implied by that approval.
+exception was approved 2026-12-20; the owner separately authorized the hosted pilot on 2026-12-20.
 
 ## Capability introduction update
 
