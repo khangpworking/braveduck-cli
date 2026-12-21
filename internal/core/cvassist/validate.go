@@ -529,6 +529,7 @@ func quantities(text string) []quantity {
 			fields := strings.FieldsFunc(rest, func(r rune) bool {
 				return !unicode.IsLetter(r) && r != '%'
 			})
+		scanUnits:
 			for i, f := range fields {
 				if i >= 3 {
 					break
@@ -542,16 +543,7 @@ func quantities(text string) []quantity {
 				case q.unit == "" && unitWords[lower]:
 					q.unit = lower
 				default:
-					// First unrelated word ends the quantity phrase,
-					// unless nothing bound yet and it is that word.
-					if q.multiplier == "" && q.currency == "" && q.unit == "" {
-						// bare number; stop scanning
-					}
-					i = len(fields) // break outer via flag below
-					fields = nil
-				}
-				if fields == nil {
-					break
+					break scanUnits // The first unrelated word ends the quantity.
 				}
 			}
 			// Currency symbol right after the number: "3$".
