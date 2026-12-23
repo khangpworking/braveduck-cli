@@ -1,11 +1,20 @@
 # braveduck-cli — Architecture
 
-## As built (current)
+This file has two parts with different authority:
 
-The rest of this file is the original **build plan** (October 2026), kept
-for its reasoning (login model, security, data at rest, API contract). Where
-it names tools or splits work between builders, the code went another way;
-this section is what exists.
+1. **As built (current)** — what the code does today. This part wins.
+2. **Original build plan (October 2026)** — historical. Kept for its
+   reasoning (login model, security, data at rest, API contract), not as a
+   description of the current system. Where it names tools, versions or
+   splits work between builders, the code went another way; do not quote
+   the plan as current fact.
+
+Approved behaviour rules live in `openspec/specs/` (one folder per area,
+each rule with an ID); design records live in `docs/specs/`. Where any of
+those disagree with the code, the code wins and the stale spot should be
+flagged, not copied.
+
+## As built (current)
 
 **One binary, three faces over one core.** `cmd/braveduck` is the CLI (a
 plain `switch` over subcommands, `flag` per command). `braveduck serve`
@@ -24,27 +33,178 @@ user_version`. Files beside the database in the data dir (`~/.braveduck`,
 0700): `profile.md`, the uploaded CV (`cv/`), tailored CVs (`cvs/`), the
 session key and daily backups (`backups/`).
 
+### Diagrams (as built)
+
+System context — what braveduck talks to. Rating traffic goes to the
+decision model the user configured (Jev by default, Clef if switched, with
+a per-user opt-out); Sentry is the one default-on report to the developer,
+scrubbed and switchable off with `BRAVEDUCK_SENTRY=off`.
+
+```mermaid
+flowchart LR
+  user["Job seeker"]
+  agent["User's AI agent<br/>Claude Code / Codex / agy"]
+  subgraph machine["User's machine (or one user's slice of a shared server)"]
+    bd["braveduck<br/>one Go binary"]
+    data[("SQLite + ~/.braveduck<br/>profile, CVs, sealed sessions, backups")]
+    bd --- data
+  end
+  sites["Job sites<br/>TopCV, VietnamWorks, JobOKO,<br/>CareerLink, Nghiên AI"]
+  fb["fb-watcher scanner<br/>public Facebook groups (optional)"]
+  decision["Decision model<br/>Jev (default) or Clef"]
+  lookup["Lookups<br/>OSM Nominatim, dulieuphapluat.vn"]
+  notify["Configured notifications<br/>ntfy, email, webhook, Zalo, Telegram"]
+  sentry["Sentry<br/>scrubbed error reports, on by default"]
+  user -->|"CLI, board, login + submit themselves"| bd
+  agent -->|"MCP tools, rating briefs/verdicts"| bd
+  bd -->|"crawl, fetch, assisted-apply window"| sites
+  fb -->|"matching public posts"| bd
+  bd -->|"full profile + job text, opt-out"| decision
+  bd -->|"address / company name"| lookup
+  bd -->|"daily digest, if configured"| notify
+  bd -->|"scrubbed error report"| sentry
+  classDef core fill:#FFB900,color:#461901,stroke:#461901
+  classDef external fill:#F5F5F5,color:#0A0A0A,stroke:#737373,stroke-dasharray:5 5
+  class bd core
+  class sites,fb,decision,lookup,notify,sentry,agent external
+```
+
+Three faces, one core — every rule lives once in `internal/service`; the
+faces only translate input/output and map errors.
+
+```mermaid
+flowchart TB
+  cli["CLI<br/>cmd/braveduck, switch + flag"]
+  board["Web board<br/>braveduck serve, 127.0.0.1<br/>React 19 + Vite build, go:embed<br/>per-run token + Host guard, SSE"]
+  mcp["MCP server<br/>braveduck mcp, stdio<br/>hosted: /mcp Streamable HTTP + agent key"]
+  api["internal/api<br/>net/http ServeMux, JSON + SSE"]
+  mcppkg["internal/mcp<br/>official go-sdk"]
+  svc["internal/service<br/>every rule once: validation, duplicates,<br/>activity feed, scheduler"]
+  store[("internal/store<br/>SQLite, modernc, hand-written SQL<br/>PRAGMA user_version migrations")]
+  core["internal/core/*<br/>crawl, scrape, rating, jev, vault,<br/>browser (go-rod), cvfile/cvdoc/cvassist,<br/>company, geo, notify, errreport, fbwatcher"]
+  files[("Data dir ~/.braveduck (0700)<br/>profile.md, cv/, cvs/, backups/, session key")]
+  cli --> svc
+  board --> api --> svc
+  mcp --> mcppkg --> svc
+  svc --> store
+  svc --> core
+  svc --- files
+  classDef face fill:#0A0A0A,color:#FFFFFF,stroke:#0A0A0A
+  classDef core fill:#FFB900,color:#461901,stroke:#461901
+  class cli,board,mcp face
+  class svc core
+```
+
+Job pipeline — scheduled search covers VietnamWorks, CareerLink and
+Nghiên AI; TopCV, JobOKO and Facebook arrive by paste (Facebook: link +
+post text, or the optional scanner). Status sync is TopCV only; the user
+always presses submit.
+
+```mermaid
+flowchart LR
+  src["Sources<br/>scheduled: VietnamWorks, CareerLink, Nghiên AI<br/>paste link/text: + TopCV, JobOKO, Facebook"]
+  filter{"Keyword filters<br/>+ duplicate check"}
+  saved[("Board jobs<br/>SQLite")]
+  enrich["Enrich in background<br/>distance, company register"]
+  rate{"Rating A-F<br/>Jev default / Clef alternative<br/>or user's own AI"}
+  today["Today<br/>best matches, deadlines, follow-ups"]
+  tailor["Tailor CV + draft email<br/>user's AI writes, braveduck stores"]
+  apply["Assisted apply<br/>visible window, user's login<br/>user presses submit"]
+  sync["TopCV status sync<br/>expiry sweep, daily backup"]
+  src --> filter
+  filter -->|"keep"| saved
+  filter -->|"filtered / duplicate"| drop["Dropped, counted in crawl status"]
+  saved --> enrich --> rate --> today --> tailor --> apply --> sync
+  sync --> saved
+  classDef core fill:#FFB900,color:#461901,stroke:#461901
+  classDef good fill:#E6F4EF,color:#0A0A0A,stroke:#007A55
+  class today core
+  class apply good
+```
+
+Trust boundary — what leaves the machine. Passwords, OTPs and captchas are
+typed by the user in a real browser and never seen or stored; only the
+session is kept, sealed. The vault protects against a copied data
+directory, not against malware running as the user. On a shared server
+"inside" moves to that server: per-user directory and key file, login by
+Caddy/Authelia proxy secret or Cloudflare Access, and visible-window login
+/ assisted apply are refused there.
+
+```mermaid
+flowchart LR
+  subgraph inside["Inside: user's machine / per-user data dir"]
+    pw["Job-site password, OTP, captcha<br/>typed by user in real browser<br/>never seen or stored"]
+    sess[("Session cookies<br/>AES-256-GCM sealed in vault<br/>key: keychain / key file / passphrase")]
+    prof[("Profile + CV + jobs<br/>SQLite at rest")]
+    keys[("Pasted Jev/Clef keys<br/>sealed, write-only")]
+    scrub["Sentry scrubber<br/>strips bodies, headers, cookies,<br/>query strings, PII patterns, home path"]
+  end
+  sites["Job sites"]
+  decision["TypeSafe Jev / Cloudflare Clef"]
+  sentry["Developer's Sentry<br/>on by default, BRAVEDUCK_SENTRY=off"]
+  lookup["Nominatim / business register"]
+  notify["User-configured notify channels"]
+  agent["User's AI agent (MCP / brief)"]
+  pw -->|"login"| sites
+  sites -->|"session only"| sess
+  sess -->|"replayed in browser"| sites
+  prof -->|"full profile + job text<br/>automatic if key set, per-user opt-out"| decision
+  keys -->|"bearer token"| decision
+  prof -->|"rating brief, when user/agent asks"| agent
+  scrub -->|"error type/message, stack,<br/>version, OS, method + path"| sentry
+  prof -->|"address / company name only"| lookup
+  prof -->|"digest, if configured"| notify
+  classDef external fill:#F5F5F5,color:#0A0A0A,stroke:#737373,stroke-dasharray:5 5
+  classDef danger fill:#FDECEC,color:#0A0A0A,stroke:#C10007
+  class sites,decision,sentry,lookup,notify,agent external
+  class pw danger
+```
+
 **Core packages** (`internal/core/*`, no I/O policy of their own):
 `jobs` (expiry grammar and clocks), `keyword` (crawler filters), `rating`
 (A/B rater config, verdicts), `scrape` (schema.org JobPosting, pasted text,
-supported links, SSRF guard), `crawl` (VietnamWorks API, CareerLink),
-`cvfile` (PDF/.docx/Markdown/HTML text), `platform` (job-site registry),
-`vault` (AES-256-GCM sessions; key from the OS keychain, a key file or a
-passphrase), `browser` (go-rod over a self-provisioned Chromium: login
-windows, assisted-apply windows, PDF printing, page fetching), `topcv`
-(read-only application history), `geo` (OSM Nominatim, cached),
-`company` (dulieuphapluat.vn: exact legal names, province checks for duplicate names
-and English aliases, verified redirects; cached by name and province),
-`jev` (TypeSafe's Jev decision model), `apply`, `markdown`.
+supported links, SSRF guard), `crawl` (scheduled search: VietnamWorks API,
+CareerLink, Nghiên AI), `cvfile` (PDF/.docx/Markdown/HTML text), `cvdoc`
+(CV document/PDF), `cvassist` (optional AI Tailor CV), `platform` (job-site
+registry: TopCV, VietnamWorks, JobOKO, CareerLink built in), `vault`
+(AES-256-GCM sessions and pasted decision-model keys; key from the OS
+keychain, a key file or a passphrase), `browser` (go-rod over a
+self-provisioned Chromium: login windows, assisted-apply windows, PDF
+printing, page fetching), `topcv` (read-only application history), `geo`
+(OSM Nominatim, cached), `company` (dulieuphapluat.vn: exact legal names,
+province checks for duplicate names and English aliases, verified
+redirects; cached by name and province), `jev` (decision models: TypeSafe's
+Jev, the default rater, and Cloudflare's Clef, the alternative — see
+Rating below), `apply`, `markdown`, `errreport` (scrubbed Sentry error
+reports), `fbwatcher` (optional Facebook scanner client), `notify`
+(outbound daily notifications: ntfy, email, webhook, Zalo, Telegram).
+
+**Rating.** Every job gets an A–F grade (1.0–5.0) with reasons, judged
+against the user's profile. **Jev is the default rater** (R-RAT04,
+`openspec/specs/rating/spec.md`), using the full profile; **Clef is the
+alternative** decision model (R-RAT09: `clef-flash` by default, or `clef`,
+on Cloudflare Workers AI). The user's own AI can rate instead or alongside
+as a challenger, via MCP briefs/verdicts. Automatic decision-model rating
+sends the full profile and each job's text to TypeSafe (Jev) or Cloudflare
+(Clef); a per-user opt-out covers both. Pasted keys are sealed in the vault
+and never shown again. Design record: `docs/specs/jev-rating.md`.
 
 **Background work** (`service.RunScheduler`, while the board runs): built-in
-crawlers on their schedules, TopCV status sync, Jev rating, each job's
-company looked up once in the business register, an hourly sweep
-that moves expired jobs to Closed, and a daily database backup. External
-tools (fb-watcher) report their runs with `braveduck crawl-report`.
+crawlers on their schedules, TopCV status sync, decision-model rating
+(Jev by default, Clef if switched), distance and company-register lookups,
+configured outbound notifications, an hourly sweep that moves expired jobs
+to Closed, and a daily database backup. External tools (fb-watcher) report
+their runs with `braveduck crawl-report`. Nothing in this list runs while
+the board is closed.
 
-**The board** is plain HTML/CSS/JS with no build step, embedded with
-`go:embed`; every job field is treated as hostile text (`esc`, `safeUrl`).
+**The board** is React 19 + TypeScript + Vite (Tailwind, shadcn/ui
+components) in `web/`, built into `internal/api/app` and embedded in the
+binary with `go:embed` — so running braveduck needs no Node, but changing
+the board does (`cd web && npm run build`, then commit `internal/api/app`;
+CI fails when the committed build is stale). It talks only to the REST API.
+Job fields are rendered as text (React escaping) and links are allow-listed
+to http(s). The buildless plain-HTML board described in the original plan
+and in `docs/web-board-brief.md` is historical, not what shipped.
 
 **Shared server** (`braveduck serve --users DIR`, `internal/hosted`): one
 complete single-user braveduck per user (store, service with its scheduler,
@@ -67,16 +227,34 @@ when their user is disabled or removed in Authelia's users file
 scanner API (`--scanner-addr`, its own key and network) to list followed
 groups, report each one's name and visibility, and hand over public groups'
 posts, which each follower's board filters by its own search terms. On one
-computer the same contract is `braveduck facebook status|ingest`. Setup and an end-to-end test of the
+computer the same contract is `braveduck facebook status|ingest`. The same
+shared server can instead sit behind Cloudflare Tunnel + Access (email-code
+login, `--access-team`/`--access-aud`; `deploy/cloudflare`), and the AI
+Tailor CV panel is owner-only on a shared server. Setup and an end-to-end test of the
 chain: `deploy/hosted`.
 
-**Tests.** `go test ./...` (unit; CI adds `-race` and staticcheck) and
-`go test -tags browser` (real Chromium: the board, logins, PDFs). Specs live
-in `docs/` and `docs/specs/`.
+**Tests.** `go test ./...` (unit; CI adds `-race` and staticcheck),
+`go test -tags browser` (real Chromium: the board, logins, PDFs), and for
+the board `cd web && npm run typecheck && npm run lint && npm test`
+(vitest), plus CI's stale-build check on `internal/api/app`. Specs live in
+`docs/` and `docs/specs/`; approved rules in `openspec/specs/`. See
+`CONTRIBUTING.md` for the exact checks CI runs.
 
 ---
 
-# Original build plan (October 2026)
+# Original build plan (October 2026) — historical
+
+> **Historical document.** Everything below is the plan as written before
+> the code existed, kept for its reasoning. It is superseded wherever it
+> conflicts with "As built (current)" above — including the board
+> technology (plain HTML/JS or templ/HTMX in the plan; React 19 + Vite as
+> built), the CLI/router and storage libraries (cobra/chi/sqlc in the
+> plan; stdlib `switch`/`flag`/`ServeMux` and hand-written SQL as built),
+> the browser and keychain libraries (chromedp/99designs in the plan;
+> go-rod/zalando as built), the Go version (1.23+ in the plan; 1.25 as
+> built), "no hosting, no accounts" (a shared server now exists), and the
+> API/CLI/MCP surface lists (all greatly expanded since). Do not implement
+> from this part without checking the code first.
 
 > Working name: **braveduck-cli**. A local-first, single-binary Go tool for the
 > AI-job-hunt-agent community. Three faces over one core: CLI commands, an MCP
