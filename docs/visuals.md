@@ -23,8 +23,10 @@ leak real data. Palette and type come from the board itself
 - The duck is a drawn geometric mark, not the 🦆 emoji the app uses as its
   favicon/wordmark (emoji renders differently per OS).
 - Check before committing: valid XML (`python3 -c` with
-  `xml.etree.ElementTree`, or `xmllint --noout`), and legible at 320 px
-  wide (README on a phone) — wordmark, duck and grade badges must survive.
+  `xml.etree.ElementTree`, or `xmllint --noout`). At 320 px wide (README on
+  a phone) only the wordmark, duck and grade badges survive; body text is
+  not legible at that size, which is acceptable because the README repeats
+  everything in real text immediately below the hero.
 
 ## Social preview (1280×640)
 
@@ -35,19 +37,24 @@ the repo. To prepare it:
 1. Render `assets/hero.svg` at exactly 1280×640, e.g.
    `rsvg-convert -w 1280 -h 640 docs/assets/hero.svg -o social-preview.png`.
 2. Keep wordmark, tagline and duck inside the central 1120×560; some
-   surfaces crop edges. The hero layout already satisfies this.
+   surfaces crop edges. The wordmark/tagline/duck do; the footer line sits
+   on the crop boundary and is expendable in a crop. Do not add corner
+   badges — they half-crop and look broken.
 3. No URL, version number or date in the artwork — it goes stale.
 4. Owner uploads the PNG in repo Settings. Until then, link shares fall
    back to GitHub's automatic card.
 
 ## Diagram style (Mermaid)
 
-Diagrams live in the README/ARCHITECTURE as Mermaid, which GitHub renders
+Diagrams live in ARCHITECTURE.md as Mermaid, which GitHub renders
 natively. Keep them semantic-coloured and theme-agnostic: light fills with
 ink text carry their own background on GitHub dark mode; the one braveduck
 core node is brand yellow with dark text, faces (CLI/MCP/board) are ink
 with white text, external systems (job sites, Jev/Clef, Sentry) are grey
-with a dashed border. Edge labels are verbs, four words at most; no emoji
+with a dashed border, and every other node takes the shared `plain` class
+(white fill, ink text, grey border) — unclassed nodes fall back to
+Mermaid's default lavender, which clashes and shifts with GitHub's theme.
+Edge labels are verbs, four words at most; no emoji
 in node text. Every diagram gets a one-sentence caption carrying the
 qualifiers (opt-out, default-on Sentry, hosted boundary) that a diagram
 alone would over-claim.
@@ -80,8 +87,17 @@ Synthetic data rules:
    editing the real board — fall back to the drawn mock in the hero,
    captioned as an illustration.
 
+Seeding recipe for shots 1–2 (the hard ones): throwaway database, upload a
+synthetic CV, add the three invented jobs as plain text, and get A/B/C
+grades with reasons through the own-AI/MCP verdict path (`submit_rating`)
+— never enter a real Jev/Clef key. The "8 days, no answer" follow-up needs
+an applied date 8 days back; if that cannot be set through the CLI, seed
+the throwaway database directly or drop that element from the shot. Do not
+screenshot the real board to save time (rule 6).
+
 Shot-list (PNG, sRGB, metadata stripped, alt text naming it a demo board
-with sample jobs):
+with sample jobs; keep each file under ~500 KB and display at most 880 px
+wide in the README):
 
 | # | Shot | Viewport | Must show |
 |---|---|---|---|
@@ -92,7 +108,8 @@ with sample jobs):
 | 5 | Get started | 1440×900 | Three-step card: CV → what you're looking for → search terms |
 
 Redaction checklist before committing any shot: throwaway database
-confirmed · no real names/companies/URLs · key fields empty · no login
+confirmed · no real names/companies/URLs · key fields empty · the
+command's own output checked (paths/usernames) · no login
 identity · clean URL bar, no extra tabs · no OS chrome, notifications or
 clock · prompt/paths anonymised · metadata stripped · zoom to 200% and
 re-scan corners and toasts · alt text says sample data.

@@ -7,17 +7,16 @@ specs and operator runbooks.
 
 ## Running braveduck (user-facing)
 
-- [../deploy/hosted/README.md](../deploy/hosted/README.md) — shared server
+Day-to-day use — install, quick start, rating, sessions, privacy, FAQ — is
+in the [README](../README.md). The pages below are for running it for
+several people.
+
+- [Shared server (hosted)](../deploy/hosted/README.md) — shared server
   for several people: Caddy + Authelia in front of `braveduck serve --users`,
   Docker Compose setup and an end-to-end test of the chain.
-- [../deploy/cloudflare/README.md](../deploy/cloudflare/README.md) — the
+- [Shared server via Cloudflare](../deploy/cloudflare/README.md) — the
   same idea with no server to rent: Cloudflare Tunnel + Access (email code)
   from your own computer.
-- [visuals.md](visuals.md) — hero/banner and social-preview spec, diagram
-  style, and the screenshot shot-list (synthetic data only).
-- [third-party-notices.md](third-party-notices.md) — third-party material
-  adapted into braveduck (currently ResumeSkills guidance for AI Tailor CV),
-  with its licence.
 
 ## How it is built (contributors)
 
@@ -29,13 +28,14 @@ specs and operator runbooks.
 - [../openspec/specs/](../openspec/specs/) — the owner's approved behaviour
   rules, one folder per area, each rule with an ID (for example `R-RAT04`,
   Jev as the default rater; `R-RAT09`, Clef as the alternative).
+- [visuals.md](visuals.md) — hero/banner and social-preview spec, diagram
+  style, and the screenshot shot-list (synthetic data only).
 
 ## Internal specs (design records, not user guides)
 
-These describe how features were designed and built. Where a spec and the
-code disagree, the code — and `openspec/specs/` for approved behaviour —
-wins; known stale spots are flagged in
-[../ARCHITECTURE.md](../ARCHITECTURE.md).
+These describe how features were designed and built; where a spec and the
+code disagree, the code wins (see
+[../ARCHITECTURE.md](../ARCHITECTURE.md)).
 
 - [specs/jev-rating.md](specs/jev-rating.md) — rating with Jev, the default
   decision model, and Clef as the alternative: questions, scoring, privacy,
@@ -63,8 +63,10 @@ schedule change, or retiring anything.
 
 - [web-board-brief.md](web-board-brief.md) — original build brief for the
   web board UI. Historical: the board as built is React + TypeScript +
-  Vite in `web/`, built into `internal/api/app` and embedded in the binary
-  (see [../ARCHITECTURE.md](../ARCHITECTURE.md)).
+  Vite in `web/` (see [../ARCHITECTURE.md](../ARCHITECTURE.md)).
+- [third-party-notices.md](third-party-notices.md) — third-party material
+  adapted into braveduck (currently ResumeSkills guidance for AI Tailor CV),
+  with its licence.
 - [ui-reference-airtable.html](ui-reference-airtable.html) — static HTML
   visual reference ("Career Tracker") kept for design comparison. Not the
   braveduck palette or layout.

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-labelledby="title desc">
   <title id="title">braveduck — your job hunt, graded A–F against your CV</title>
-  <desc id="desc">A local-first, single-binary job-hunt agent for Vietnam's job boards: CLI, MCP server and web board over one core. The board mock shows sample jobs with A, B and C grades.</desc>
+  <desc id="desc">A local-first, single-binary job-hunt pipeline for Vietnam's job boards: CLI, MCP server and web board over one core. The board mock shows sample jobs with A, B and C grades.</desc>
   <!-- Palette from web/src/index.css tokens: brand oklch(82.8% 0.189 84.429),
        brand-foreground oklch(27.9% 0.077 45.635), brand-muted oklch(98.7% 0.026 102.212),
        warning oklch(55.5% 0.163 48.998), grade-a/b/c oklch at index.css:107-109. -->
@@ -28,10 +28,10 @@
     <circle cx="96" cy="42" r="27" fill="#FFB900"/>
     <polygon points="118,36 146,46 118,58" fill="#F54900"/>
     <circle cx="103" cy="38" r="4.5" fill="#461901"/>
-    <path d="M38 80 Q64 62 90 82 Q64 98 38 80" fill="none" stroke="#461901" stroke-opacity="0.35" stroke-width="4" stroke-linecap="round"/>
+    <path d="M38 84 Q64 66 90 84" fill="none" stroke="#461901" stroke-opacity="0.35" stroke-width="4" stroke-linecap="round"/>
   </g>
 
-  <text x="228" y="96" font-family="Inter, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="700" letter-spacing="2" fill="#BB4D00">LOCAL-FIRST · SINGLE BINARY · OPEN SOURCE</text>
+  <text x="228" y="96" font-family="Inter, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="700" letter-spacing="1.5" fill="#BB4D00">LOCAL-FIRST · SINGLE BINARY · OPEN SOURCE</text>
   <text x="64" y="232" font-family="Inter, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="88" font-weight="800" letter-spacing="-2" fill="#0A0A0A">braveduck</text>
   <text x="64" y="296" font-family="Inter, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="36" font-weight="600" fill="#0A0A0A">Your job hunt, graded <tspan fill="#009966">A</tspan><tspan>–</tspan><tspan fill="#C10007">F</tspan></text>
   <text x="64" y="342" font-family="Inter, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="36" font-weight="600" fill="#0A0A0A">against your CV.</text>
@@ -48,7 +48,7 @@
     <rect x="460" y="516" width="212" height="44" rx="22" fill="#0A0A0A"/>
     <text x="566" y="545" text-anchor="middle">braveduck serve</text>
   </g>
-  <text x="64" y="600" font-family="Inter, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="18" fill="#737373">No hosting · No accounts · No stored passwords — you always press submit.</text>
+  <text x="64" y="600" font-family="Inter, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="18" fill="#737373">Local by default · No braveduck account · No stored passwords.</text>
 
   <!-- Board mock: sample jobs from web/src/landing/Preview.tsx (made-up data) -->
   <rect x="742" y="104" width="486" height="456" rx="20" fill="#0A0A0A" opacity="0.08"/>
@@ -61,40 +61,37 @@
   <text x="899" y="119" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="15" fill="#737373">127.0.0.1:8080</text>
 
   <rect x="754" y="152" width="438" height="92" rx="16" fill="#FFF7E8" stroke="#F3D9A4"/>
-  <circle cx="784" cy="180" r="9" fill="none" stroke="#BB4D00" stroke-width="3"/>
+  <circle cx="786" cy="182" r="7" fill="none" stroke="#BB4D00" stroke-width="3"/>
   <g stroke="#BB4D00" stroke-width="3" stroke-linecap="round">
-    <path d="M784 162v-6M784 204v-6M766 180h-6M808 180h-6M771 167l-4-4M801 197l-4-4M797 167l4-4M767 197l4-4"/>
+    <path d="M786 168v-5M786 201v-5M772 182h-5M805 182h-5M776 172l-4-4M800 196l-4-4M796 172l4-4M772 196l4-4"/>
   </g>
-  <text x="824" y="188" font-family="Inter, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="20" font-weight="700" fill="#0A0A0A">Today</text>
+  <text x="820" y="189" font-family="Inter, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="20" font-weight="700" fill="#0A0A0A">Today</text>
   <text x="778" y="222" font-family="Inter, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="17" fill="#525252">Follow up: Du lịch Sen Việt — 8 days, no answer</text>
 
   <g font-family="Inter, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
-    <rect x="754" y="262" width="438" height="82" rx="14" fill="#F5F5F5"/>
+    <rect x="754" y="262" width="438" height="92" rx="14" fill="#F5F5F5"/>
     <rect x="770" y="281" width="44" height="44" rx="10" fill="#009966"/>
     <text x="792" y="312" text-anchor="middle" font-size="24" font-weight="700" fill="#FFFFFF">A</text>
     <text x="830" y="296" font-size="20" font-weight="600" fill="#0A0A0A">Kế toán tổng hợp</text>
     <text x="830" y="320" font-size="16" fill="#737373">Thực phẩm Hoa Sen Vàng</text>
     <text x="830" y="340" font-size="16" fill="#0A0A0A">14–18 triệu · 2 km</text>
 
-    <rect x="770" y="365" width="44" height="44" rx="10" fill="#00786F"/>
-    <text x="792" y="396" text-anchor="middle" font-size="24" font-weight="700" fill="#FFFFFF">B</text>
-    <text x="830" y="380" font-size="20" font-weight="600" fill="#0A0A0A">Nhân viên kế toán công nợ</text>
-    <text x="830" y="404" font-size="16" fill="#737373">Logistics Cảng Xanh</text>
-    <text x="830" y="424" font-size="16" fill="#0A0A0A">12–15 triệu · 8 km</text>
+    <rect x="754" y="362" width="438" height="1" fill="#E5E5E5"/>
+    <rect x="770" y="373" width="44" height="44" rx="10" fill="#00786F"/>
+    <text x="792" y="404" text-anchor="middle" font-size="24" font-weight="700" fill="#FFFFFF">B</text>
+    <text x="830" y="388" font-size="20" font-weight="600" fill="#0A0A0A">Nhân viên kế toán công nợ</text>
+    <text x="830" y="412" font-size="16" fill="#737373">Logistics Cảng Xanh</text>
+    <text x="830" y="432" font-size="16" fill="#0A0A0A">12–15 triệu · 8 km</text>
 
-    <rect x="770" y="449" width="44" height="44" rx="10" fill="#FE9A00"/>
-    <text x="792" y="480" text-anchor="middle" font-size="24" font-weight="700" fill="#461901">C</text>
-    <text x="830" y="464" font-size="20" font-weight="600" fill="#0A0A0A">Nhân viên hành chính</text>
-    <text x="830" y="488" font-size="16" fill="#737373">May Thành Phát</text>
-    <text x="830" y="508" font-size="16" fill="#0A0A0A">10–12 triệu · 6 km</text>
-    <circle cx="1064" cy="500" r="8" fill="none" stroke="#C10007" stroke-width="3"/>
-    <path d="M1058 506 L1070 494" stroke="#C10007" stroke-width="3" stroke-linecap="round"/>
-    <text x="1080" y="507" font-size="15" font-weight="600" fill="#C10007">Saturdays</text>
+    <rect x="754" y="446" width="438" height="1" fill="#E5E5E5"/>
+    <rect x="770" y="457" width="44" height="44" rx="10" fill="#FE9A00"/>
+    <text x="792" y="488" text-anchor="middle" font-size="24" font-weight="700" fill="#461901">C</text>
+    <text x="830" y="472" font-size="20" font-weight="600" fill="#0A0A0A">Nhân viên hành chính</text>
+    <text x="830" y="496" font-size="16" fill="#737373">May Thành Phát</text>
+    <text x="830" y="516" font-size="16" fill="#0A0A0A">10–12 triệu · 6 km</text>
+    <circle cx="1064" cy="508" r="8" fill="none" stroke="#C10007" stroke-width="3"/>
+    <path d="M1058 514 L1070 502" stroke="#C10007" stroke-width="3" stroke-linecap="round"/>
+    <text x="1080" y="515" font-size="15" font-weight="600" fill="#C10007">Saturdays</text>
   </g>
 
-  <circle cx="1216" cy="92" r="34" fill="#0A0A0A" stroke="#FEFCE8" stroke-width="5"/>
-  <ellipse cx="1208" cy="102" rx="17" ry="12" fill="#FFB900"/>
-  <circle cx="1220" cy="86" r="11" fill="#FFB900"/>
-  <polygon points="1229,83 1242,88 1229,94" fill="#F54900"/>
-  <circle cx="1223" cy="84" r="2" fill="#461901"/>
 </svg>
