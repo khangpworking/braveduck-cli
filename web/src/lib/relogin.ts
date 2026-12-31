@@ -1,8 +1,10 @@
 // "Log in again" for a saved job-site login that has expired. Only a
 // definite session/login-expired error earns the action: network,
-// upstream, timeout and unknown errors must not suggest a relogin.
+// upstream, timeout and unknown errors must not suggest a relogin. A bare
+// "braveduck login <platform>" hint is not enough — never-connected errors
+// carry it too ("log in to TopCV first — braveduck login topcv").
 const EXPIRED: [RegExp, string][] = [
-  [/your TopCV login has expired|braveduck login topcv/i, 'topcv'],
+  [/your TopCV login has expired/i, 'topcv'],
   [/your VietnamWorks login has expired/i, 'vietnamworks'],
   [/your JobOKO login has expired/i, 'joboko'],
   [/your CareerLink login has expired/i, 'careerlink'],
