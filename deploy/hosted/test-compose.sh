@@ -4,7 +4,7 @@
 # prepare it, and check it from outside. Caddy uses its own local CA instead
 # of Let's Encrypt; everything else is as deployed.
 #
-# Needs Docker with compose, curl, python3, and ports 80/443 free. Runs only
+# Needs Docker with compose, curl and python3. Runs only
 # in a folder that hasn't been set up (no .env): it would replace a real
 # server's settings. Removes what it created afterwards.
 set -eu
@@ -36,6 +36,8 @@ done
 cat >compose.test.yaml <<'YAML'
 services:
   caddy:
+    ports: !override
+      - "127.0.0.1::443"
     volumes: !override
       - ./Caddyfile.test:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -46,7 +48,10 @@ echo "== starting"
 compose up -d --build --wait --wait-timeout 180
 sleep 3
 
-c() { curl --resolve jobs.braveduck.test:443:127.0.0.1 --resolve auth.braveduck.test:443:127.0.0.1 -sk "$@"; }
+# Let Docker allocate a free host port. Keep the original HTTPS origins for
+# Caddy's SNI, Authelia redirects and browser cookies.
+https_addr=$(compose port caddy 443)
+c() { curl --connect-to "jobs.braveduck.test:443:$https_addr" --connect-to "auth.braveduck.test:443:$https_addr" -sk "$@"; }
 J=https://jobs.braveduck.test
 A=https://auth.braveduck.test
 fails=0
