@@ -3,7 +3,7 @@
 // remembers whether it's folded.
 import { useEffect, useState } from 'react'
 import {
-  Archive, Bookmark, MessagesSquare, PanelLeftClose, PanelLeftOpen, PenLine, Plus, Send, Settings as Gear, Sun, Trophy,
+  Archive, Bookmark, MessagesSquare, PanelLeftClose, PanelLeftOpen, PenLine, Plus, Send, Settings as Gear, Star, Sun, Trophy,
   type LucideIcon,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -14,10 +14,11 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 
-export type View = Status | 'today'
+export type View = Status | 'today' | 'favorites'
 
 export const STAGE_ICONS: Record<View, LucideIcon> = {
   today: Sun,
+  favorites: Star,
   saved: Bookmark,
   waiting: PenLine,
   applied: Send,
@@ -99,6 +100,17 @@ export function Nav({ view, setView, counts, onAdd, onSettings, onFold }: NavPro
           </>
         }
         count={counts.today}
+      />
+      <NavItem
+        active={view === 'favorites'}
+        onClick={() => setView('favorites')}
+        label={
+          <>
+            <Star className="size-4" />
+            {t('Favorites')}
+          </>
+        }
+        count={counts.favorites}
       />
       <div className="px-3 pt-4 pb-1 text-sm text-muted-foreground">{t('Your jobs')}</div>
       {STAGES.map(s => {
@@ -183,6 +195,7 @@ export function NavRail({ view, setView, counts, onAdd, onSettings, onFold }: Na
           <TooltipContent side="right">{t('Add job')}</TooltipContent>
         </Tooltip>
         {item('today', 'Today')}
+        {item('favorites', 'Favorites')}
         <span className="my-1 h-px w-8 bg-border" />
         {STAGES.map(s => item(s.id, s.name))}
         <span className="flex-1" />

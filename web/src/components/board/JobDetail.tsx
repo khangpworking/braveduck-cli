@@ -1,5 +1,5 @@
 import { lazy, memo, useEffect, useState } from 'react'
-import { ArrowLeft, ArrowUpRight, Check, ChevronDown, ChevronRight, Copy, Mail, MapPin, Wallet } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, Check, ChevronDown, ChevronRight, Copy, Mail, MapPin, Star, Wallet } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { getJob, getSetup, type Job, type Status } from '@/lib/api'
@@ -518,10 +518,35 @@ function Detail({ job, phone, onBack, onMove, onDeleted }: {
       <div className="flex-1 space-y-4 overflow-auto px-5 py-6 md:px-8">
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
-            <h1 className="text-title leading-tight font-semibold tracking-tight">{job.title}</h1>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h1 className="text-title leading-tight font-semibold tracking-tight">{job.title}</h1>
+              {postingUrl(job) && (
+                <a
+                  href={postingUrl(job)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-sm font-medium underline-offset-2 hover:bg-muted hover:underline"
+                >
+                  {t('See the original posting')}
+                  <ArrowUpRight className="size-4" />
+                </a>
+              )}
+            </div>
             <p className="text-body text-muted-foreground">{job.company}</p>
             <Registered job={job} />
           </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-11 shrink-0"
+            aria-pressed={job.favorite}
+            aria-label={job.favorite ? t('Remove from Favorites') : t('Add to Favorites')}
+            title={job.favorite ? t('Remove from Favorites') : t('Add to Favorites')}
+            disabled={a.favorite.isPending}
+            onClick={() => a.favorite.mutate()}
+          >
+            <Star className={cn('size-6', job.favorite && 'fill-current text-warning')} />
+          </Button>
           <MoreMenu job={job} a={a} onDeleted={() => onDeleted(job)} />
         </div>
         <NextStep job={job} a={a} />

@@ -91,6 +91,8 @@ func Handler(st *store.Store, svc *service.Service, token string) http.Handler {
 	mux.HandleFunc("POST /api/jobs/{id}/apply/confirm", s.applyConfirm)
 	mux.HandleFunc("POST /api/jobs/{id}/pin", s.togglePin)
 	mux.HandleFunc("POST /api/jobs/{id}/keep", s.toggleKeep)
+	mux.HandleFunc("POST /api/jobs/{id}/favorite", s.toggleFavorite)
+	mux.HandleFunc("GET /api/favorites", s.listFavorites)
 	mux.HandleFunc("POST /api/jobs/{id}/followup", s.followedUp)
 	mux.HandleFunc("GET /api/profile", s.getProfile)
 	mux.HandleFunc("PUT /api/profile", s.putProfile)
@@ -292,7 +294,7 @@ func (s *server) patchJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	j, err := s.svc.UpdateJob(r.Context(), id, service.Patch{
-		Status: p.Status, Pinned: p.Pinned, Keep: p.Keep, Notes: p.Notes,
+		Status: p.Status, Pinned: p.Pinned, Keep: p.Keep, Favorite: p.Favorite, Notes: p.Notes,
 		Title: p.Title, Company: p.Company, Salary: p.Salary, Location: p.Location,
 	})
 	reply(w, http.StatusOK, j, err)
@@ -319,6 +321,25 @@ func (s *server) toggleKeep(w http.ResponseWriter, r *http.Request) {
 		j, err := s.svc.ToggleKeep(r.Context(), id)
 		reply(w, http.StatusOK, j, err)
 	}
+}
+
+// toggleFavorite flips the star; listFavorites is the Favorites section
+// (?q= searches it, accent-insensitive like the board list).
+func (s *server) toggleFavorite(w http.ResponseWriter, r *http.Request) {
+	if id, ok := pathID(w, r); ok {
+		j, err := s.svc.ToggleFavorite(r.Context(), id)
+		reply(w, http.StatusOK, j, err)
+	}
+}
+
+func (s *server) listFavorites(w http.ResponseWriter, r *http.Request) {
+	list, total, err := s.svc.Favorites(r.Context(), r.URL.Query().Get("q"))
+	if err == nil && r.URL.Query().Get("view") == "list" {
+		for i := range list {
+			list[i].FullJD, list[i].AISummary, list[i].DraftEmail = "", "", ""
+		}
+	}
+	reply(w, http.StatusOK, FavoritesReply{Jobs: list, Count: len(list), Total: total}, err)
 }
 
 func toRatingJSON(c rating.Config) RatingConfig {

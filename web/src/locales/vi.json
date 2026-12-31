@@ -890,5 +890,13 @@
   "These suggestions no longer match the CV. Request a fresh review.": "Các gợi ý này không còn khớp với CV. Hãy yêu cầu xem lại mới.",
   "Save the draft first, then request suggestions.": "Hãy lưu bản nháp trước, rồi mới yêu cầu gợi ý.",
   "The CV changed while saving. Review the new content, then request suggestions again.": "CV đã thay đổi trong lúc lưu. Hãy xem nội dung mới, rồi yêu cầu gợi ý lại.",
-  "Improve bullet": "Cải thiện gạch đầu dòng"
+  "Improve bullet": "Cải thiện gạch đầu dòng",
+  "Favorites": "Yêu thích",
+  "Favorite": "Yêu thích",
+  "Add to Favorites": "Thêm vào Yêu thích",
+  "Remove from Favorites": "Bỏ khỏi Yêu thích",
+  "Added to Favorites": "Đã thêm vào Yêu thích",
+  "Removed from Favorites": "Đã bỏ khỏi Yêu thích",
+  "See the original posting": "Xem tin tuyển dụng gốc",
+  "No favorites yet. Tap the star on a job to keep it here.": "Chưa có việc yêu thích. Bấm ngôi sao trên một việc để giữ nó ở đây."
 }

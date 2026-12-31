@@ -30,7 +30,10 @@ type Job struct {
 	Status string `json:"status" tstype:"Status"` // one of Stages (states.go)
 	Pinned bool   `json:"pinned"`
 	Keep   bool   `json:"keep"`
-	Notes  string `json:"notes"`
+	// Favorite is the user's star: a personal shortlist, independent of
+	// pin (sort order), keep (sweep exemption) and stage.
+	Favorite bool   `json:"favorite"`
+	Notes    string `json:"notes"`
 
 	Salary    string `json:"salary"`
 	Skills    string `json:"skills"` // comma-separated

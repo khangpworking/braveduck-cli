@@ -18,6 +18,10 @@ export const getRatingConfig = () => api<RatingConfig>('GET', '/rating-config')
 export const edit = (id: number, p: JobPatch) => api<Job>('PATCH', `/jobs/${id}`, p)
 export const togglePin = (id: number) => api<Job>('POST', `/jobs/${id}/pin`)
 export const toggleKeep = (id: number) => api<Job>('POST', `/jobs/${id}/keep`)
+export const toggleFavorite = (id: number) => api<Job>('POST', `/jobs/${id}/favorite`)
+/** The Favorites section from the server: matching jobs, matched count, total. */
+export const getFavorites = (q = '') =>
+  api<wire.FavoritesReply>('GET', `/favorites?view=list${q ? `&q=${encodeURIComponent(q)}` : ''}`)
 export const remove = (id: number) => api<unknown>('DELETE', `/jobs/${id}`)
 export const followedUp = (id: number) => api<Job>('POST', `/jobs/${id}/followup`)
 

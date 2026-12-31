@@ -5,7 +5,7 @@ import { STAGES, dealbreakerText, grade, matches, rateButton, payTop, postingUrl
 
 const job = (over: Partial<Job>): Job =>
   ({
-    id: 1, title: '', company: '', url: '', location: '', status: 'saved', pinned: false, keep: false,
+    id: 1, title: '', company: '', url: '', location: '', status: 'saved', pinned: false, keep: false, favorite: false,
     notes: '', salary: '', skills: '', jd_summary: '', jd_ai_summary: '', jd_full: '', discovery_source: '',
     score: 0, score_letter: '', score_status: '', score_reasoning: '', apply_state: '', apply_detail: '',
     cv_status: '', draft_status: '', expires_at: '', followup_sent_at: '', saved_at: '', created_at: '',

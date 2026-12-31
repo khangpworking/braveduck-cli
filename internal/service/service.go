@@ -400,6 +400,35 @@ func (s *Service) ToggleKeep(ctx context.Context, id int64) (jobs.Job, error) {
 	return s.toggle(ctx, id, "keep")
 }
 
+// ToggleFavorite flips the star and returns the updated job. Favorite is a
+// personal shortlist only: it never changes pin, keep or stage, and none of
+// those change it.
+func (s *Service) ToggleFavorite(ctx context.Context, id int64) (jobs.Job, error) {
+	return s.toggle(ctx, id, "favorite")
+}
+
+// Favorites returns the starred jobs (every stage), newest first, narrowed
+// by query with the same accent-insensitive search as the board list. total
+// is the unfiltered favorite count, so a search can say "3 of 12".
+func (s *Service) Favorites(ctx context.Context, query string) (list []jobs.Job, total int, err error) {
+	all, err := s.ListJobs(ctx, ListFilter{})
+	if err != nil {
+		return nil, 0, err
+	}
+	list = []jobs.Job{}
+	words := strings.Fields(searchFold(query))
+	for _, j := range all {
+		if !j.Favorite {
+			continue
+		}
+		total++
+		if len(words) == 0 || matchesAll(j, words) {
+			list = append(list, j)
+		}
+	}
+	return list, total, nil
+}
+
 func (s *Service) toggle(ctx context.Context, id int64, flag string) (jobs.Job, error) {
 	if err := s.st.Toggle(ctx, id, flag, s.now()); err != nil {
 		return jobs.Job{}, notFound(err)

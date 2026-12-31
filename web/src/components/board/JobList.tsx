@@ -1,4 +1,8 @@
 import { memo } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import { jobChanged } from '@/lib/api'
+import { toggleFavorite } from '@/lib/jobApi'
 import { ChevronRight, Clock, MessageCircle, Pin, Star, Sun } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { Job } from '@/lib/api'
@@ -12,16 +16,28 @@ import { Company, Due, GradeBadge, PayKm, Warning } from './bits'
 
 export const JobRow = memo(function JobRow({ job, current, onOpen }: { job: Job; current: boolean; onOpen: (job: Job) => void }) {
   const { t } = useTranslation()
+  const qc = useQueryClient()
+  const star = useMutation({
+    mutationFn: () => toggleFavorite(job.id),
+    onSuccess: j => {
+      jobChanged(qc, job.id)
+      toast(j.favorite ? t('Added to Favorites') : t('Removed from Favorites'))
+    },
+    onError: (e: Error) => toast.error(t(e.message)),
+  })
   return (
+    <div
+      className={cn(
+        'flex w-full items-center border-b border-l-4 border-l-transparent transition-colors hover:bg-muted/60',
+        current && 'border-l-primary bg-muted',
+      )}
+    >
     <button
       type="button"
       data-job={job.id}
       onClick={() => onOpen(job)}
       aria-current={current || undefined}
-      className={cn(
-        'flex w-full items-center gap-4 border-b border-l-4 border-l-transparent px-4 py-3.5 text-left transition-colors hover:bg-muted/60',
-        current && 'border-l-primary bg-muted',
-      )}
+      className="flex min-w-0 flex-1 items-center gap-4 px-4 py-3.5 text-left"
     >
       <GradeBadge job={job} />
       <span className="min-w-0 flex-1">
@@ -44,6 +60,19 @@ export const JobRow = memo(function JobRow({ job, current, onOpen }: { job: Job;
         </span>
       </span>
     </button>
+    <Button
+      variant="ghost"
+      size="icon"
+      className="mr-2 size-11 shrink-0"
+      aria-pressed={job.favorite}
+      aria-label={job.favorite ? t('Remove from Favorites') : t('Add to Favorites')}
+      title={job.favorite ? t('Remove from Favorites') : t('Add to Favorites')}
+      disabled={star.isPending}
+      onClick={() => star.mutate()}
+    >
+      <Star className={cn('size-5', job.favorite && 'fill-current text-warning')} />
+    </Button>
+    </div>
   )
 })
 

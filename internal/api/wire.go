@@ -42,11 +42,20 @@ type JobPatch struct {
 	Status   *string `json:"status,omitempty" tstype:"Status"`
 	Pinned   *bool   `json:"pinned,omitempty"`
 	Keep     *bool   `json:"keep,omitempty"`
+	Favorite *bool   `json:"favorite,omitempty"`
 	Notes    *string `json:"notes,omitempty"`
 	Title    *string `json:"title,omitempty"`
 	Company  *string `json:"company,omitempty"`
 	Salary   *string `json:"salary,omitempty"`
 	Location *string `json:"location,omitempty"`
+}
+
+// FavoritesReply answers GET /api/favorites: the starred jobs matching the
+// search, how many matched, and how many favorites there are in all.
+type FavoritesReply struct {
+	Jobs  []jobs.Job `json:"jobs"`
+	Count int        `json:"count"`
+	Total int        `json:"total"`
 }
 
 // RatingConfig is the board's wire shape for rating.Config.

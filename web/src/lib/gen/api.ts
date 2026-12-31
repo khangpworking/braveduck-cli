@@ -44,11 +44,21 @@ export interface JobPatch {
   status?: Status;
   pinned?: boolean;
   keep?: boolean;
+  favorite?: boolean;
   notes?: string;
   title?: string;
   company?: string;
   salary?: string;
   location?: string;
+}
+/**
+ * FavoritesReply answers GET /api/favorites: the starred jobs matching the
+ * search, how many matched, and how many favorites there are in all.
+ */
+export interface FavoritesReply {
+  jobs: jobs.Job[];
+  count: number /* int */;
+  total: number /* int */;
 }
 /**
  * RatingConfig is the board's wire shape for rating.Config.

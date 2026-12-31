@@ -48,6 +48,7 @@ Jobs
   status <id> <stage>   move a job to a lane (saved/waiting/applied/interview/offer/closed)
   pin <id>   toggle pin
   keep <id>  toggle keep (exempt from auto-clear)
+  favorite <id>  toggle the favorite star
   followup <id>   you asked the company about an application: Today stops
              reminding you until another week passes without an answer
   rm <id>    delete a job
@@ -204,6 +205,8 @@ func run(args []string) error {
 		return cmdToggle(ctx, svc, rest, "pin")
 	case "keep":
 		return cmdToggle(ctx, svc, rest, "keep")
+	case "favorite", "fav":
+		return cmdToggle(ctx, svc, rest, "favorite")
 	case "followup":
 		return cmdFollowUp(ctx, svc, rest)
 	case "rm", "delete":

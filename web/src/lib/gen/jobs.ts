@@ -98,6 +98,11 @@ export interface Job {
   status: Status; // one of Stages (states.go)
   pinned: boolean;
   keep: boolean;
+  /**
+   * Favorite is the user's star: a personal shortlist, independent of
+   * pin (sort order), keep (sweep exemption) and stage.
+   */
+  favorite: boolean;
   notes: string;
   salary: string;
   skills: string; // comma-separated
