@@ -12,6 +12,7 @@ import (
 	"context"
 	"database/sql"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -156,6 +157,39 @@ var migrations = []string{
 	 );
 	 CREATE UNIQUE INDEX IF NOT EXISTS idx_cv_snapshots_request
 	   ON cv_snapshots(request_id) WHERE request_id <> '';`,
+	// 18: favorite (the star): a personal shortlist flag, independent of
+	// pinned (sort), keep (sweep exemption) and status (stage). It lives on
+	// the job row, so in hosted mode it is scoped to the tenant's own
+	// database exactly like pinned/keep — never visible to another account.
+	`ALTER TABLE jobs ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0;
+	 CREATE INDEX IF NOT EXISTS idx_jobs_favorite ON jobs(favorite) WHERE favorite = 1;`,
+	// 19: the posting's images (Facebook group posts, via the scanner) as a
+	// JSON array of fbcdn URLs. On the job row, so hosted accounts never
+	// see each other's images; deleting the job deletes them with it.
+	`ALTER TABLE jobs ADD COLUMN images TEXT NOT NULL DEFAULT '[]';`,
+	// 20: the owner's Gmail connection (OAuth Desktop, loopback): one row,
+	// the refresh token vault-sealed (the store never sees plaintext).
+	// Per board: the row lives in this board's database and the vault key
+	// in this board's data dir, so another account can never open it.
+	`CREATE TABLE IF NOT EXISTS gmail_connection (
+	   id INTEGER PRIMARY KEY CHECK (id = 1),
+	   token_enc BLOB NOT NULL,
+	   scope TEXT NOT NULL DEFAULT '',
+	   connected_at TEXT NOT NULL DEFAULT ''
+	 );`,
+	// 21: one reviewed Gmail send reservation/receipt per preview key. A
+	// sending row is deliberately retained when the network outcome is
+	// unknown, so retrying the same preview can never send a duplicate.
+	`CREATE TABLE IF NOT EXISTS gmail_sends (
+	   preview_key    TEXT PRIMARY KEY,
+	   job_id         INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+	   content_hash   TEXT NOT NULL,
+	   status         TEXT NOT NULL CHECK(status IN ('sending','sent','rejected')),
+	   message_id     TEXT NOT NULL DEFAULT '',
+	   sent_at        TEXT NOT NULL DEFAULT ''
+	 );
+	 CREATE UNIQUE INDEX idx_gmail_pending ON gmail_sends(job_id) WHERE status = 'sending';
+	 CREATE UNIQUE INDEX idx_gmail_content ON gmail_sends(job_id, content_hash) WHERE status = 'sent';`,
 }
 
 // Open opens (creating if needed) the database at path and migrates it to the
@@ -231,7 +265,7 @@ func (s *Store) Close() error { return s.db.Close() }
 // (score, company_distance_km, cv_version) pass through raw for Null scanning.
 const selectCols = `
   id, title, COALESCE(company,''), COALESCE(url,''), COALESCE(location,''),
-  status, pinned, keep, COALESCE(notes,''),
+  status, pinned, keep, favorite, COALESCE(notes,''),
   COALESCE(salary,''), COALESCE(skills,''), COALESCE(jd_summary,''),
   COALESCE(jd_ai_summary,''), COALESCE(jd_full,''), COALESCE(discovery_source,''),
   score, COALESCE(score_letter,''), COALESCE(score_status,''), COALESCE(score_reasoning,''),
@@ -244,16 +278,17 @@ const selectCols = `
   COALESCE(topcv_status,''), COALESCE(vnw_status,''),
   COALESCE(company_active_date,''), company_distance_km, COALESCE(company_geo_status,''),
   COALESCE(company_masothue_url,''), COALESCE(company_masothue_name,''),
-  COALESCE(company_tax_code,''), COALESCE(company_reg_status,'')`
+  COALESCE(company_tax_code,''), COALESCE(company_reg_status,''), COALESCE(images,'[]')`
 
 func scanJob(sc interface{ Scan(...any) error }) (jobs.Job, error) {
 	var j jobs.Job
-	var pinned, keep int
+	var pinned, keep, favorite int
+	var images string
 	var score, dist sql.NullFloat64
 	var cvVer sql.NullInt64
 	err := sc.Scan(
 		&j.ID, &j.Title, &j.Company, &j.URL, &j.Location,
-		&j.Status, &pinned, &keep, &j.Notes,
+		&j.Status, &pinned, &keep, &favorite, &j.Notes,
 		&j.Salary, &j.Skills, &j.Summary,
 		&j.AISummary, &j.FullJD, &j.DiscoverySource,
 		&score, &j.ScoreLetter, &j.ScoreStatus, &j.ScoreReasoning,
@@ -266,12 +301,16 @@ func scanJob(sc interface{ Scan(...any) error }) (jobs.Job, error) {
 		&j.TopcvStatus, &j.VnwStatus,
 		&j.CompanyActiveDate, &dist, &j.CompanyGeoStatus,
 		&j.CompanyInfoURL, &j.CompanyLegalName,
-		&j.CompanyTaxCode, &j.CompanyRegStatus,
+		&j.CompanyTaxCode, &j.CompanyRegStatus, &images,
 	)
 	if err != nil {
 		return jobs.Job{}, err
 	}
-	j.Pinned, j.Keep = pinned != 0, keep != 0
+	j.Pinned, j.Keep, j.Favorite = pinned != 0, keep != 0, favorite != 0
+	if images != "" && images != "[]" {
+		// A corrupt value reads as no images, never as a failed job load.
+		_ = json.Unmarshal([]byte(images), &j.Images)
+	}
 	j.Score, j.HasScore = score.Float64, score.Valid
 	j.CompanyDistanceKM, j.HasDistance = dist.Float64, dist.Valid
 	if cvVer.Valid {
@@ -284,7 +323,7 @@ func scanJob(sc interface{ Scan(...any) error }) (jobs.Job, error) {
 // order writeArgs supplies them.
 var writeCols = []string{
 	"title", "company", "url", "location",
-	"status", "pinned", "keep", "notes",
+	"status", "pinned", "keep", "favorite", "notes",
 	"salary", "skills", "jd_summary", "jd_ai_summary", "jd_full", "discovery_source",
 	"score", "score_letter", "score_status", "score_reasoning",
 	"apply_method", "apply_state", "apply_next_at", "apply_detail", "apply_updated_at",
@@ -294,7 +333,7 @@ var writeCols = []string{
 	"topcv_status", "vnw_status",
 	"company_active_date", "company_distance_km", "company_geo_status",
 	"company_masothue_url", "company_masothue_name",
-	"company_tax_code", "company_reg_status",
+	"company_tax_code", "company_reg_status", "images",
 }
 
 func writeArgs(j jobs.Job) []any {
@@ -306,7 +345,7 @@ func writeArgs(j jobs.Job) []any {
 	}
 	return []any{
 		j.Title, j.Company, j.URL, j.Location,
-		j.Status, b2i(j.Pinned), b2i(j.Keep), j.Notes,
+		j.Status, b2i(j.Pinned), b2i(j.Keep), b2i(j.Favorite), j.Notes,
 		j.Salary, j.Skills, j.Summary, j.AISummary, j.FullJD, j.DiscoverySource,
 		nf(j.Score, j.HasScore), j.ScoreLetter, j.ScoreStatus, j.ScoreReasoning,
 		j.ApplyMethod, j.ApplyState, j.ApplyNextAt, j.ApplyDetail, j.ApplyUpdatedAt,
@@ -316,8 +355,20 @@ func writeArgs(j jobs.Job) []any {
 		j.TopcvStatus, j.VnwStatus,
 		j.CompanyActiveDate, nf(j.CompanyDistanceKM, j.HasDistance), j.CompanyGeoStatus,
 		j.CompanyInfoURL, j.CompanyLegalName,
-		j.CompanyTaxCode, j.CompanyRegStatus,
+		j.CompanyTaxCode, j.CompanyRegStatus, imagesJSON(j.Images),
 	}
+}
+
+// imagesJSON is the stored form of a job's posting images.
+func imagesJSON(images []string) string {
+	if len(images) == 0 {
+		return "[]"
+	}
+	b, err := json.Marshal(images)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
 }
 
 func b2i(b bool) int {
@@ -492,6 +543,7 @@ type JobPatch struct {
 	Status    *string
 	Pinned    *bool
 	Keep      *bool
+	Favorite  *bool
 	Notes     *string
 	Title     *string
 	Company   *string
@@ -520,6 +572,9 @@ func (s *Store) Patch(ctx context.Context, id int64, p JobPatch, now time.Time) 
 	if p.Keep != nil {
 		set, args = append(set, "keep = ?"), append(args, b2i(*p.Keep))
 	}
+	if p.Favorite != nil {
+		set, args = append(set, "favorite = ?"), append(args, b2i(*p.Favorite))
+	}
 	if p.Company != nil {
 		// A new name is a new company: look it up again (SQLite reads the
 		// old row on the right of SET, so company is still the old name).
@@ -543,10 +598,10 @@ func (s *Store) Patch(ctx context.Context, id int64, p JobPatch, now time.Time) 
 	return affectedOne(res)
 }
 
-// Toggle flips a boolean flag ("pinned" or "keep") in one statement, so two
+// Toggle flips a boolean flag ("pinned", "keep" or "favorite") in one statement, so two
 // rapid clicks can't read the same old value and both write the same new one.
 func (s *Store) Toggle(ctx context.Context, id int64, flag string, now time.Time) error {
-	if flag != "pinned" && flag != "keep" {
+	if flag != "pinned" && flag != "keep" && flag != "favorite" {
 		return fmt.Errorf("store: can't toggle %q", flag)
 	}
 	res, err := s.db.ExecContext(ctx,

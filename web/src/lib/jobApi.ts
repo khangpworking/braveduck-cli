@@ -11,13 +11,30 @@ export type ApplyPrep = service.ApplyPrep
 export type Ask = wire.AskReply
 export type RatingRequest = service.RatingRequest
 export type Draft = service.Draft
+export type GmailStatus = service.GmailStatus
+export type GmailPreview = service.GmailPreview
+export type GmailSendRequest = service.GmailSendRequest
+export type GmailSendReceipt = service.GmailSendReceipt
+/** Gmail connection state (owner/local). Sending requires explicit board confirmation. */
+export const getGmailStatus = () => api<GmailStatus>('GET', '/gmail/status')
+export const disconnectGmail = () => api<{ disconnected: boolean; revoked: boolean }>('DELETE', '/gmail/connection')
+export const getGmailPreview = (id: number, cv: 'base' | 'tailored' | '') =>
+  api<GmailPreview>('GET', `/jobs/${id}/gmail-preview${cv ? `?cv=${cv}` : ''}`)
+export const sendGmailPreview = (id: number, request: GmailSendRequest) =>
+  api<GmailSendReceipt>('POST', `/jobs/${id}/gmail-send`, request)
 
 export const getPlatforms = () => api<Platform[]>('GET', '/platforms')
+/** The owner's referrer/API-restricted Maps Embed key, '' when unconfigured. */
+export const getMapsConfig = () => api<wire.MapsConfig>('GET', '/maps-config')
 export const getRatingConfig = () => api<RatingConfig>('GET', '/rating-config')
 
 export const edit = (id: number, p: JobPatch) => api<Job>('PATCH', `/jobs/${id}`, p)
 export const togglePin = (id: number) => api<Job>('POST', `/jobs/${id}/pin`)
 export const toggleKeep = (id: number) => api<Job>('POST', `/jobs/${id}/keep`)
+export const toggleFavorite = (id: number) => api<Job>('POST', `/jobs/${id}/favorite`)
+/** The Favorites section from the server: matching jobs, matched count, total. */
+export const getFavorites = (q = '') =>
+  api<wire.FavoritesReply>('GET', `/favorites?view=list${q ? `&q=${encodeURIComponent(q)}` : ''}`)
 export const remove = (id: number) => api<unknown>('DELETE', `/jobs/${id}`)
 export const followedUp = (id: number) => api<Job>('POST', `/jobs/${id}/followup`)
 
@@ -76,8 +93,10 @@ export function mailto(d: Draft) {
 }
 
 /** Downloads a file the API serves (it needs the token, so a plain link won't do). */
-export async function download(path: string, fallbackName: string) {
-  const res = await fetch('/api' + path, { headers: { Authorization: `Bearer ${token}` } })
+export async function download(path: string, fallbackName: string, reviewKey?: string) {
+  const headers = new Headers({ Authorization: `Bearer ${token}` })
+  if (reviewKey) headers.set('X-Gmail-Review', reviewKey)
+  const res = await fetch('/api' + path, { headers })
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string }
     throw new Error(body.error ?? `HTTP ${res.status}`)

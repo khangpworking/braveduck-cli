@@ -76,6 +76,7 @@ export default function App() {
   const today = useMemo(() => todayEntries(todayQ.data ?? [], jobs), [todayQ.data, jobs])
   const rows = useMemo(() => {
     if (view === 'today') return today.map(e => e.job)
+    if (view === 'favorites') return sortJobs(jobs.filter(j => j.favorite && matches(j, query)), sort)
     return sortJobs(jobs.filter(j => j.status === view && matches(j, query)), sort)
   }, [jobs, view, today, query, sort])
   const current = selectedJob(rows, cur, phone)
@@ -131,11 +132,12 @@ export default function App() {
 
   const stageList = [
     { id: 'today' as View, name: N_('Today'), n: today.length },
+    { id: 'favorites' as View, name: N_('Favorites'), n: jobs.filter(j => j.favorite).length },
     ...STAGES.map(s => ({ id: s.id as View, name: s.name, n: count(s.id) })),
   ]
   const viewName = t(stageList.find(s => s.id === view)!.name)
 
-  const counts = { today: today.length, ...Object.fromEntries(STAGES.map(st => [st.id, count(st.id)])) } as Record<View, number>
+  const counts = { today: today.length, favorites: jobs.filter(j => j.favorite).length, ...Object.fromEntries(STAGES.map(st => [st.id, count(st.id)])) } as Record<View, number>
   const navProps = { view, setView, counts, onAdd: () => setAdding(true), onSettings: () => setSettings(true), onFold: () => setMenuOpen(o => !o) }
 
   const search = view !== 'today' && (
@@ -210,7 +212,11 @@ export default function App() {
         ))}
         {jobsQ.isSuccess && !rows.length && (
           <p className="p-8 text-center text-muted-foreground">
-            {query ? t('No job matches “{q}”.', { q: query }) : t('Nothing here yet.')}
+            {query
+              ? t('No job matches “{q}”.', { q: query })
+              : view === 'favorites'
+                ? t('No favorites yet. Tap the star on a job to keep it here.')
+                : t('Nothing here yet.')}
           </p>
         )}
         {jobsQ.isError && <p className="p-8 text-center text-danger">{jobsQ.error.message}</p>}

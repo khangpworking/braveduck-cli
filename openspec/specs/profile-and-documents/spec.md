@@ -1,7 +1,7 @@
 # profile-and-documents Specification
 
 ## Purpose
-BraveDuck stores the user's profile, base CV, onboarding checklist, tailored CVs and application email drafts. It can print these documents and never sends application email. Under R-DOC06 it can request individually reviewed CV suggestions. Approved excerpts may reach an external provider even through a local gateway.
+BraveDuck stores the user's profile, base CV, onboarding checklist, tailored CVs and application email drafts. It can print documents. Only the owner can confirm one Gmail delivery under R-DOC11. Under R-DOC06 it can request individually reviewed CV suggestions. Approved excerpts may reach an external provider even through a local gateway.
 
 ## Requirements
 
@@ -57,7 +57,7 @@ For a job, braveduck SHALL give the user's AI a brief (profile, job, instruction
   a different file at the old path
 
 ### Requirement: R-DOC05 Application email drafts
-braveduck MUST never send an application email to an employer. A draft SHALL have an optional recipient (the job's contact email when none is given; when present it MUST be a valid address), a subject of 1–300 characters and a body of 20–20,000 characters, and is stored ready to review. When the user says they sent it from their own mail app, the draft SHALL be marked sent and a Saved or Waiting job moved to Applied; rejecting a draft discards it.
+BraveDuck MUST NOT send application email except under R-DOC11. A draft SHALL have an optional recipient (the job's contact email when none is given; when present it MUST be a valid address), a subject of 1–300 characters and a body of 20–20,000 characters, and is stored ready to review. When the user says they sent it from their own mail app, the draft SHALL be marked sent and a Saved or Waiting job moved to Applied; rejecting a draft discards it.
 
 #### Scenario: Mark as sent
 - **WHEN** the user runs `braveduck draft 12 --sent` for a Saved job with a draft
@@ -80,7 +80,7 @@ CV, creates a version, or modifies the master from job tailoring.
 - **THEN** Briefs for CVs and application emails SHALL remain available both to an
   agent over MCP and as paste-ready text from the CLI (`braveduck cv <id>`, `braveduck
   draft <id>`), so any AI chat can do the writing.
-- **AND** BraveDuck MUST never generate CV text in the background, send email, submit
+- **AND** AI writing tools MUST never generate CV text in the background, send email, submit
   an application, or use this permission to write application emails.
 - **AND** The feature SHALL be off by default; a configured key alone never enables
   it. Hosted access SHALL be owner-only for the pilot.
@@ -391,3 +391,22 @@ the check (R-DOC06).
 - **WHEN** the user checks keywords for a job asking for Kubernetes
 - **THEN** Kubernetes is shown as missing if the CV never mentions it,
   with the no-guarantee note
+
+### Requirement: R-DOC11 User-confirmed Gmail delivery
+Gmail delivery SHALL be optional and disabled by default. Only a local user or hosted owner in the board UI MAY request delivery of one reviewed, unsent draft for a Saved or Waiting job using gmail.send. A separate explicit confirmation MUST bind the connected sender, single recipient, exact subject, body and PDF bytes to that board and job. Saving a draft, OAuth consent, a model action, MCP, a scheduler or an agent key MUST NOT send mail.
+
+#### Scenario: Valid confirmation
+- **WHEN** the user confirms an unchanged preview and Gmail returns a message ID
+- **THEN** BraveDuck records the receipt and marks the draft sent and the job Applied under R-PIP03
+
+#### Scenario: Stale or reused preview
+- **WHEN** a field or the CV changes, confirmation expires or two requests claim the same review
+- **THEN** a stale or reused approval cannot cause a send and at most one request reaches Gmail
+
+#### Scenario: Ambiguous outcome
+- **WHEN** delivery cannot be confirmed after a request may have reached Gmail
+- **THEN** the user is prompted to check their Sent folder, no automatic retry occurs and the job does not move to Applied
+
+#### Scenario: Unauthorized access
+- **WHEN** an agent or another hosted account requests an owner preview or delivery
+- **THEN** the request is denied without exposing credentials, CV contents or message data

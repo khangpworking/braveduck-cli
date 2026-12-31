@@ -1,10 +1,11 @@
 import { lazy, memo, useEffect, useState } from 'react'
-import { ArrowLeft, ArrowUpRight, Check, ChevronDown, ChevronRight, Copy, Mail, MapPin, Wallet } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, Check, ChevronDown, ChevronRight, Copy, Mail, MapPin, Star, Wallet } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { getJob, getSetup, type Job, type Status } from '@/lib/api'
-import { applySite, draftOf, getPlatforms, mailto } from '@/lib/jobApi'
-import { GRADES, STAGES, grade, isOpen, rateButton, km, pay, payUndisclosed, postingUrl, reasons, registerUrl, sourceName, stageName, steps, type Step } from '@/lib/jobs'
+import { applySite, draftOf, getMapsConfig, getPlatforms, mailto } from '@/lib/jobApi'
+import { mapsEmbedUrl, mapsSearchUrl, workAddress } from '@/lib/maps'
+import { GRADES, STAGES, grade, isOpen, rateButton, km, pay, payUndisclosed, postingImages, postingUrl, reasons, registerUrl, sourceName, stageName, steps, type Step } from '@/lib/jobs'
 import { locale } from '@/lib/i18n'
 import { N_ } from '@/lib/n'
 import {
@@ -215,6 +216,160 @@ function Registered({ job }: { job: Job }) {
         <ArrowUpRight className="size-3.5" />
       </a>
     </p>
+  )
+}
+
+/**
+ * The posting's own pictures (Facebook group posts), as a gallery that
+ * opens large. The original posting link stays the fallback when an
+ * image has expired on Facebook's CDN.
+ */
+function PostingImages({ job }: { job: Job }) {
+  const { t } = useTranslation()
+  const images = postingImages(job)
+  const [open, setOpen] = useState<number | null>(null)
+  const [broken, setBroken] = useState<ReadonlySet<string>>(new Set())
+  if (!images.length) return null
+  const shown = images.filter(u => !broken.has(u))
+  return (
+    <div>
+      <h3 className="mb-1 text-sm font-semibold text-muted-foreground">{t('Pictures from the posting')}</h3>
+      {shown.length ? (
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+          {shown.map((u, i) => (
+            <button
+              key={u}
+              type="button"
+              onClick={() => setOpen(i)}
+              aria-label={t('Open picture {n} of {total}', { n: i + 1, total: shown.length })}
+              className="aspect-square overflow-hidden rounded-lg border bg-muted"
+            >
+              <img
+                src={u}
+                alt=""
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                className="size-full object-cover"
+                onError={() => setBroken(b => new Set(b).add(u))}
+              />
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="text-small text-muted-foreground">
+          {t('The pictures no longer load.')}
+          {postingUrl(job) && (
+            <>
+              {' '}
+              <a href={postingUrl(job)} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+                {t('See the original posting')}
+              </a>
+            </>
+          )}
+        </p>
+      )}
+      {open !== null && shown[open] && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('Picture {n} of {total}', { n: open + 1, total: shown.length })}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4"
+          onClick={() => setOpen(null)}
+          onKeyDown={e => {
+            if (e.key === 'Escape') setOpen(null)
+            if (e.key === 'ArrowRight') setOpen((open + 1) % shown.length)
+            if (e.key === 'ArrowLeft') setOpen((open + shown.length - 1) % shown.length)
+          }}
+        >
+          <img
+            src={shown[open]}
+            onError={() => { setBroken(b => new Set(b).add(shown[open])); setOpen(null) }}
+            alt={t('Picture from the posting')}
+            referrerPolicy="no-referrer"
+            className="max-h-full max-w-full rounded-lg object-contain"
+            onClick={e => e.stopPropagation()}
+          />
+          <Button
+            variant="outline"
+            size="icon"
+            className="absolute top-4 right-4 size-11"
+            aria-label={t('Close')}
+            autoFocus
+            onClick={() => setOpen(null)}
+          >
+            ✕
+          </Button>
+          {shown.length > 1 && (
+            <div className="absolute bottom-4 flex gap-2" onClick={e => e.stopPropagation()}>
+              <Button variant="outline" className="h-11" onClick={() => setOpen((open + shown.length - 1) % shown.length)}>
+                {t('Previous')}
+              </Button>
+              <Button variant="outline" className="h-11" onClick={() => setOpen((open + 1) % shown.length)}>
+                {t('Next')}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * The workplace on Google Maps, loaded only when the user taps: the iframe
+ * (referrerpolicy origin-only, so no page URL or token leaks) when the
+ * owner configured a referrer/API-restricted Embed key, otherwise a plain
+ * Maps link. Only the job's address is sent — never the user's home.
+ * Distances stay the board's own OpenStreetMap calculation either way.
+ */
+function WorkMap({ job }: { job: Job }) {
+  const { t } = useTranslation()
+  const [shown, setShown] = useState(false)
+  const address = workAddress(job.location)
+  const config = useQuery({ queryKey: ['maps-config'], queryFn: getMapsConfig, enabled: shown })
+  if (!address) return null
+  const embed = shown && config.data ? mapsEmbedUrl(config.data.embed_key, address) : ''
+  return (
+    <div className="space-y-2">
+      {!shown ? (
+        <Button variant="outline" className="min-h-11 h-auto max-w-full whitespace-normal" onClick={() => setShown(true)}>
+          <MapPin />
+          {t('Show the workplace on Google Maps')}
+        </Button>
+      ) : config.isPending ? (
+        <p className="text-small text-muted-foreground">{t('Loading the map…')}</p>
+      ) : embed ? (
+        <iframe
+          title={t('Map of the workplace')}
+          src={embed}
+          loading="lazy"
+          referrerPolicy="origin"
+          allowFullScreen
+          className="h-72 w-full rounded-lg border"
+        />
+      ) : (
+        <Button asChild variant="outline" className="min-h-11 h-auto max-w-full whitespace-normal">
+          <a href={mapsSearchUrl(address)} target="_blank" rel="noopener noreferrer">
+            <MapPin />
+            {t('Open the workplace in Google Maps')}
+            <ArrowUpRight />
+          </a>
+        </Button>
+      )}
+      {shown && (
+        <p className="text-sm text-muted-foreground">
+          {t('Google Maps uses the workplace address. Your home address stays private.')}
+          {embed && (
+            <>
+              {' '}
+              <a href={mapsSearchUrl(address)} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+                {t('Open in Google Maps')}
+              </a>
+            </>
+          )}
+        </p>
+      )}
+    </div>
   )
 }
 
@@ -480,7 +635,7 @@ type DetailProps = {
 function WithText(p: DetailProps) {
   const full = useQuery({ queryKey: ['job', p.job.id], queryFn: () => getJob(p.job.id) }).data
   const job = full
-    ? { ...p.job, jd_full: full.jd_full, jd_ai_summary: full.jd_ai_summary, draft_email: full.draft_email }
+    ? { ...p.job, jd_full: full.jd_full, jd_ai_summary: full.jd_ai_summary, draft_email: full.draft_email, images: full.images }
     : p.job
   return <Detail {...p} job={job} />
 }
@@ -518,10 +673,35 @@ function Detail({ job, phone, onBack, onMove, onDeleted }: {
       <div className="flex-1 space-y-4 overflow-auto px-5 py-6 md:px-8">
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
-            <h1 className="text-title leading-tight font-semibold tracking-tight">{job.title}</h1>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h1 className="text-title leading-tight font-semibold tracking-tight">{job.title}</h1>
+              {postingUrl(job) && (
+                <a
+                  href={postingUrl(job)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-10 max-w-full items-center gap-1 rounded-full border px-2.5 py-1 text-sm font-medium underline-offset-2 hover:bg-muted hover:underline"
+                >
+                  {t('See the original posting')}
+                  <ArrowUpRight className="size-4" />
+                </a>
+              )}
+            </div>
             <p className="text-body text-muted-foreground">{job.company}</p>
             <Registered job={job} />
           </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-11 shrink-0"
+            aria-pressed={job.favorite}
+            aria-label={job.favorite ? t('Remove from Favorites') : t('Add to Favorites')}
+            title={job.favorite ? t('Remove from Favorites') : t('Add to Favorites')}
+            disabled={a.favorite.isPending}
+            onClick={() => a.favorite.mutate()}
+          >
+            <Star className={cn('size-6', job.favorite && 'fill-current text-warning')} />
+          </Button>
           <MoreMenu job={job} a={a} onDeleted={() => onDeleted(job)} />
         </div>
         <NextStep job={job} a={a} />
@@ -531,11 +711,13 @@ function Detail({ job, phone, onBack, onMove, onDeleted }: {
           <>
             <GradeCard job={job} />
             <Facts job={job} />
+            <WorkMap key={job.id + ":" + job.location} job={job} />
             <Reasons job={job} a={a} />
           </>
         ) : (
           <>
             <Facts job={job} />
+            <WorkMap key={job.id + ":" + job.location} job={job} />
             <Collapsible>
               <CollapsibleTrigger asChild>
                 <button type="button" className="group flex min-h-12 w-full items-center gap-3 text-left font-semibold">
@@ -563,6 +745,7 @@ function Detail({ job, phone, onBack, onMove, onDeleted }: {
           </Group>
         )}
         <Group title={t('About the posting')}>
+          <PostingImages key={job.id} job={job} />
           <AboutJob job={job} />
           <OtherRatings job={job} a={a} />
         </Group>

@@ -54,8 +54,8 @@ off](#privacy-and-control)).
   new strong matches.
 - **Helps you apply.** Your AI tailors a CV (printed to PDF) and drafts the
   email. On a site you're logged in to, a visible window opens on the job
-  with your login and you press submit — braveduck never submits for you
-  and never sends the application email itself. Your TopCV application
+  with your login and you press submit. For email applications, review the
+  message and PDF and confirm each Gmail send on the board. Your TopCV application
   statuses sync back to the board.
 
 ### Which sites do what
@@ -73,7 +73,7 @@ off](#privacy-and-control)).
 \* A pasted Facebook group link *follows* the group; only with the optional
 external fb-watcher scanner do a public group's matching posts arrive by
 themselves. braveduck itself never opens Facebook. Jobs that take applications by email (from any source above) get a drafted
-email instead; braveduck never sends it. You can add another site for login
+email. Send it with your own mail app or [connect Gmail](docs/gmail-connect.md). You can add another site for login
 in `~/.braveduck/platforms.json` (see
 [platform sessions](docs/specs/platform-sessions.md)); that adds login only
 — no scheduled search, paste-add, or assisted apply for it.
@@ -177,7 +177,7 @@ again. Full design: [rating with Jev (and Clef)](docs/specs/jev-rating.md).
 
 Tailored CVs and emails are written the same bring-your-own-AI way
 (`braveduck cv <id>`, `braveduck draft <id>`): braveduck stores what your AI
-writes and never sends the application email itself. The CV editor also has an optional AI
+writes. Only the board owner can approve Gmail delivery, one message at a time. The CV editor also has an optional AI
 Tailor CV panel (off by default, owner-only on a shared server): it shows
 the exact data that would be sent, and suggestions change nothing until you
 select and apply them. Operator notes:
@@ -281,8 +281,8 @@ sends reports to your own Sentry project instead.
 
 **Does it apply to jobs for me automatically?**
 No. It opens the job in a visible window, logged in as you, with your CV
-ready — you review and press submit. It never submits an application and
-never sends the application email.
+ready — you review and press submit. Gmail delivery requires a separate
+confirmation for every message and attached PDF.
 
 **Where does my data live? Do you store my job-site passwords?**
 On your machine (`~/.braveduck/`), in SQLite with your profile and CVs
@@ -325,9 +325,8 @@ toolchain (1.25+).
 
 - **BYO agent.** The MCP server plugs into your existing Claude Code / Codex /
   agy — you don't have to adopt a new agent.
-- **You stay in control.** braveduck never submits an application, never
-  sends application email (the only mail it sends is your own configured
-  notification digest), and only crawls its built-in job-site sources.
+- **You stay in control.** You submit site applications and approve each
+  Gmail message yourself. Notification digests are configured separately.
 - **One binary.** No Node, no database server; install needs the Go
   toolchain.
 

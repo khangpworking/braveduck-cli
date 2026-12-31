@@ -35,8 +35,17 @@ untrusted data.
 ### `submit_facebook_results` with `scan_stats`
 
 One group per batch, exact rolling 24-hour window `[from, to)`, `+07:00`
-timestamps, newest first, at most ten posts per part, each post exactly
+timestamps, newest first, at most ten posts per part, each post with
 `published_at`, `permalink`, verbatim `text` (≤ 20,000 UTF-8 bytes).
+When the active tool schema advertises `posts[].images`, include up to ten
+HTTPS picture URLs from the same public listing in display order. Accept
+only subdomains of fbcdn.net with no credentials and at most 2,048 bytes
+per URL. Omit avatars, reactions, unrelated images and unavailable URLs.
+Omit the field on old servers. Preserve URLs exactly on pending retries,
+even after expiry. Images do not replace required post text or change the
+filters. Existing duplicate jobs keep their original data. The viewer
+falls back to the original post when signed image links expire.
+
 `scan_stats` is optional; old payloads without it hash to their original
 digest and replay their original receipt.
 

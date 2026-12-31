@@ -59,11 +59,7 @@ func TestMuseValidatorActualInterval(t *testing.T) {
 		// Exclusive upper bound: a post exactly at window end is outside.
 		b = base
 		b.DryRun = dry
-		b.Posts = append([]struct {
-			PublishedAt time.Time `json:"published_at"`
-			Permalink   string    `json:"permalink"`
-			Text        string    `json:"text"`
-		}{}, base.Posts...)
+		b.Posts = append([]musePost{}, base.Posts...)
 		b.Posts[0].PublishedAt = base.Window.To
 		if err := validateMuse(b); err == nil {
 			t.Fatalf("dry=%v post at window end accepted", dry)

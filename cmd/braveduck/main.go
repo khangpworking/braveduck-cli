@@ -48,6 +48,7 @@ Jobs
   status <id> <stage>   move a job to a lane (saved/waiting/applied/interview/offer/closed)
   pin <id>   toggle pin
   keep <id>  toggle keep (exempt from auto-clear)
+  favorite <id>  toggle the favorite star
   followup <id>   you asked the company about an application: Today stops
              reminding you until another week passes without an answer
   rm <id>    delete a job
@@ -101,7 +102,7 @@ Job-site status
   sync topcv           read your TopCV application history; update the board
                        (also runs as the "topcv-sync" source in crawl-schedule)
 
-CVs and emails (your AI writes them; braveduck stores them and never sends)
+CVs and emails (your AI writes them; only the board can confirm delivery)
   cv upload <file>            upload your CV (.pdf, .docx, .md, .html): kept for
                               applying, and its text goes into your profile's
                               About me (--replace to overwrite what's there)
@@ -112,6 +113,9 @@ CVs and emails (your AI writes them; braveduck stores them and never sends)
   draft <id> [--notes N]      print an email brief
   draft <id> --file email.txt save the email ("Subject: ..." line, blank, body)
   draft <id> --sent|--reject  after sending it yourself, or to discard it
+  gmail connect|status|disconnect
+                             connect your own Gmail (OAuth, this computer
+                             only) for individual board confirmations
 
 Apply (you approve and submit each one; braveduck never clicks submit)
   apply <id>                  open the TopCV job in a window with your login;
@@ -204,6 +208,8 @@ func run(args []string) error {
 		return cmdToggle(ctx, svc, rest, "pin")
 	case "keep":
 		return cmdToggle(ctx, svc, rest, "keep")
+	case "favorite", "fav":
+		return cmdToggle(ctx, svc, rest, "favorite")
 	case "followup":
 		return cmdFollowUp(ctx, svc, rest)
 	case "rm", "delete":
@@ -245,6 +251,8 @@ func run(args []string) error {
 		return cmdCV(ctx, svc, rest)
 	case "draft":
 		return cmdDraft(ctx, svc, rest)
+	case "gmail":
+		return cmdGmail(ctx, svc, rest)
 	case "apply":
 		return cmdApply(ctx, svc, rest)
 	default:

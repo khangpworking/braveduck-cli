@@ -204,6 +204,9 @@ func cmdShow(ctx context.Context, svc *service.Service, args []string) error {
 	if j.Keep {
 		p("keep", "yes")
 	}
+	if j.Favorite {
+		p("favorite", "yes")
+	}
 	return nil
 }
 
@@ -242,10 +245,14 @@ func cmdToggle(ctx context.Context, svc *service.Service, args []string, kind st
 	}
 	var j jobs.Job
 	var now bool
-	if kind == "pin" {
+	switch kind {
+	case "pin":
 		j, err = svc.TogglePin(ctx, id)
 		now = j.Pinned
-	} else {
+	case "favorite":
+		j, err = svc.ToggleFavorite(ctx, id)
+		now = j.Favorite
+	default:
 		j, err = svc.ToggleKeep(ctx, id)
 		now = j.Keep
 	}

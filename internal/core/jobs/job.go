@@ -30,7 +30,10 @@ type Job struct {
 	Status string `json:"status" tstype:"Status"` // one of Stages (states.go)
 	Pinned bool   `json:"pinned"`
 	Keep   bool   `json:"keep"`
-	Notes  string `json:"notes"`
+	// Favorite is the user's star: a personal shortlist, independent of
+	// pin (sort order), keep (sweep exemption) and stage.
+	Favorite bool   `json:"favorite"`
+	Notes    string `json:"notes"`
 
 	Salary    string `json:"salary"`
 	Skills    string `json:"skills"` // comma-separated
@@ -39,6 +42,11 @@ type Job struct {
 	FullJD    string `json:"jd_full"`
 
 	DiscoverySource string `json:"discovery_source"` // topcv/vietnamworks/joboko/careerlink/serpapi/linkedin/paste
+
+	// Images are the posting's own pictures (Facebook group posts only,
+	// handed over by the scanner; braveduck never fetches them itself).
+	// Validated against the fbcdn allowlist before they are stored.
+	Images []string `json:"images,omitempty"`
 
 	// Scoring (top-level, mirrors the winning A/B model's row).
 	Score          float64                `json:"score"`

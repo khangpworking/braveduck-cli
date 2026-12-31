@@ -39,6 +39,14 @@ export function useJobActions(job: Job) {
     },
     onError: fail(N_("Couldn't save: {error}")),
   })
+  const favorite = useMutation({
+    mutationFn: () => jobApi.toggleFavorite(job.id),
+    onSuccess: j => {
+      done()
+      toast(j.favorite ? t('Added to Favorites') : t('Removed from Favorites'))
+    },
+    onError: fail(N_("Couldn't save: {error}")),
+  })
   const remove = useMutation({
     mutationFn: () => jobApi.remove(job.id),
     onSuccess: () => {
@@ -118,7 +126,7 @@ export function useJobActions(job: Job) {
       onError: fail(N_("Couldn't save: {error}")),
     }),
   }
-  return { edit, pin, keep, remove, followedUp, apply, confirm, askAI, draft, ask, setAsk, prep, setPrep }
+  return { edit, pin, keep, favorite, remove, followedUp, apply, confirm, askAI, draft, ask, setAsk, prep, setPrep }
 }
 
 export type JobActions = ReturnType<typeof useJobActions>

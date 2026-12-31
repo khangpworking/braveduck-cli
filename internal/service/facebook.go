@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/khangpworking/braveduck-cli/internal/core/jobs"
@@ -50,6 +51,47 @@ const MaxFBGroups = 30
 type GroupPost struct {
 	URL  string `json:"url"`  // its permalink
 	Text string `json:"text"` // the post's text
+	// Images are the post's picture URLs, optional: a scanner that doesn't
+	// send them (every older client) behaves exactly as before. Only
+	// public-group posts reach here, and only fbcdn URLs are accepted
+	// (ValidatePostingImages); braveduck never fetches them itself.
+	Images []string `json:"images,omitempty"`
+}
+
+// MaxPostingImages caps the pictures kept for one posting.
+const MaxPostingImages = 10
+
+// ValidatePostingImages checks scanner-supplied image URLs against a tight
+// allowlist and returns them deduplicated, order kept. Only https URLs on
+// Facebook's image CDN (*.fbcdn.net) pass: no arbitrary hosts, no userinfo,
+// no non-standard ports, bounded length and count. The server never
+// fetches these URLs, so this is about what the board will render, not SSRF
+// into braveduck — a hostile URL must not become an <img> on the board.
+func ValidatePostingImages(images []string) ([]string, error) {
+	if len(images) > MaxPostingImages {
+		return nil, fmt.Errorf("at most %d images per posting", MaxPostingImages)
+	}
+	out := make([]string, 0, len(images))
+	seen := make(map[string]bool, len(images))
+	for _, raw := range images {
+		u := strings.TrimSpace(raw)
+		parsed, err := url.Parse(u)
+		if err != nil {
+			return nil, fmt.Errorf("invalid posting image URL")
+		}
+		host := strings.ToLower(parsed.Hostname())
+		if parsed.Scheme != "https" || parsed.User != nil ||
+			(parsed.Port() != "" && parsed.Port() != "443") ||
+			!strings.HasSuffix(host, ".fbcdn.net") || parsed.Path == "" || parsed.Path == "/" ||
+			len(u) > 2048 || strings.ContainsAny(u, " \t\r\n") {
+			return nil, fmt.Errorf("image URL is not an https fbcdn.net URL")
+		}
+		if !seen[u] {
+			seen[u] = true
+			out = append(out, u)
+		}
+	}
+	return out, nil
 }
 
 // FollowGroup follows the Facebook group at link. added is false when it was
@@ -284,10 +326,14 @@ func facebookJob(g FBGroup, sets keyword.Sets, terms []string, p GroupPost) (job
 	if !decision.Keep {
 		return jobs.Job{}, decision.List
 	}
+	images, err := ValidatePostingImages(p.Images)
+	if err != nil {
+		return jobs.Job{}, "invalid_post"
+	}
 	j := jobs.Job{
 		Title: nonEmpty(jp.Title, "Facebook post"), Company: jp.Company, Location: jp.Location,
 		Salary: jp.Salary, URL: link, FullJD: text, DiscoverySource: "facebook",
-		Notes: "From the Facebook group " + nonEmpty(g.Name, g.URL),
+		Notes: "From the Facebook group " + nonEmpty(g.Name, g.URL), Images: images,
 	}
 	return j, ""
 }

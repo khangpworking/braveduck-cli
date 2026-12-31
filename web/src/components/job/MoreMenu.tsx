@@ -1,6 +1,6 @@
 // The ⋯ menu on a job: pin, keep, edit details, delete.
 import { lazy, useState } from 'react'
-import { Ellipsis, LifeBuoy, Pencil, Pin, Trash2 } from 'lucide-react'
+import { Ellipsis, LifeBuoy, Pencil, Pin, Star, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { Job } from '@/lib/api'
 import {
@@ -36,6 +36,10 @@ export function MoreMenu({ job, a, onDeleted }: { job: Job; a: JobActions; onDel
           <DropdownMenuCheckboxItem checked={job.pinned} onCheckedChange={() => a.pin.mutate()} className="h-11">
             <Pin />
             {t('Pin to the top')}
+          </DropdownMenuCheckboxItem>
+          <DropdownMenuCheckboxItem checked={job.favorite} onCheckedChange={() => a.favorite.mutate()} className="h-11">
+            <Star className={job.favorite ? 'fill-current' : undefined} />
+            {t('Favorite')}
           </DropdownMenuCheckboxItem>
           {keepable(job) && (
             <DropdownMenuCheckboxItem checked={job.keep} onCheckedChange={() => a.keep.mutate()} className="h-11">

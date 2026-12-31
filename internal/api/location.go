@@ -8,6 +8,13 @@ import (
 	"github.com/khangpworking/braveduck-cli/internal/service"
 )
 
+// getMapsConfig hands the board the owner's referrer/API-restricted Maps
+// Embed browser key ("" = link fallback). The board only loads the iframe
+// after the user taps, with referrerpolicy origin-only.
+func (s *server) getMapsConfig(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, MapsConfig{EmbedKey: s.svc.MapsEmbedKey()})
+}
+
 func (s *server) getLocation(w http.ResponseWriter, r *http.Request) {
 	l, err := s.svc.GetLocation(r.Context())
 	reply(w, http.StatusOK, l, err)

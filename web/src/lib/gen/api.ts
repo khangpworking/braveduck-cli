@@ -44,11 +44,21 @@ export interface JobPatch {
   status?: Status;
   pinned?: boolean;
   keep?: boolean;
+  favorite?: boolean;
   notes?: string;
   title?: string;
   company?: string;
   salary?: string;
   location?: string;
+}
+/**
+ * FavoritesReply answers GET /api/favorites: the starred jobs matching the
+ * search, how many matched, and how many favorites there are in all.
+ */
+export interface FavoritesReply {
+  jobs: jobs.Job[];
+  count: number /* int */;
+  total: number /* int */;
 }
 /**
  * RatingConfig is the board's wire shape for rating.Config.
@@ -102,6 +112,14 @@ export interface LocationRequest {
   lng: number /* float64 */;
   label: string;
   max_km: number /* float64 */;
+}
+/**
+ * MapsConfig tells the board whether the Google Maps embed is configured.
+ * EmbedKey is a browser key the owner restricted by referrer + API; empty
+ * means "use the plain Google Maps link".
+ */
+export interface MapsConfig {
+  embed_key: string;
 }
 /**
  * ProfileText replaces the profile's Markdown.

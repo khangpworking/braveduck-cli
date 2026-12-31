@@ -375,11 +375,92 @@ export const MaxFBGroups = 30;
 export interface GroupPost {
   url: string; // its permalink
   text: string; // the post's text
+  /**
+   * Images are the post's picture URLs, optional: a scanner that doesn't
+   * send them (every older client) behaves exactly as before. Only
+   * public-group posts reach here, and only fbcdn URLs are accepted
+   * (ValidatePostingImages); braveduck never fetches them itself.
+   */
+  images?: string[];
 }
+/**
+ * MaxPostingImages caps the pictures kept for one posting.
+ */
+export const MaxPostingImages = 10;
 /**
  * MaxGroupPosts caps the posts taken from one group in one hand-over.
  */
 export const MaxGroupPosts = 200;
+
+//////////
+// source: gmail.go
+
+/**
+ * Gmail OAuth client settings accept environment values or the path to a Desktop client JSON file.
+ */
+export const GmailClientIDEnv = "BRAVEDUCK_GMAIL_CLIENT_ID";
+/**
+ * Gmail OAuth client settings accept environment values or the path to a Desktop client JSON file.
+ */
+export const GmailClientSecretEnv = "BRAVEDUCK_GMAIL_CLIENT_SECRET";
+/**
+ * GmailSendScope is the only scope ever requested.
+ */
+export const GmailSendScope = "https://www.googleapis.com/auth/gmail.send";
+/**
+ * GmailStatus is what any face may see about the connection: never a token.
+ */
+export interface GmailStatus {
+  configured: boolean; // OAuth desktop credentials available
+  connected: boolean;
+  scope?: string;
+  connected_at?: string;
+  /**
+   * NeedsReconnect: a row exists but its sealed token no longer opens
+   * (key changed / tampered), so the owner should connect again.
+   */
+  needs_reconnect?: boolean;
+}
+/**
+ * GmailPreviewCV is the exact CV PDF a preview is bound to.
+ */
+export interface GmailPreviewCV {
+  source: string; // "base" or "tailored"
+  name: string;
+  size: number /* int */;
+  sha256: string;
+  version?: number /* int */; // tailored CV version
+}
+/**
+ * GmailPreview is a single time-limited review of a draft and its PDF.
+ */
+export interface GmailPreview {
+  job_id: number /* int64 */;
+  to: string;
+  subject: string;
+  body: string;
+  cv: GmailPreviewCV;
+  content_hash: string;
+  preview_key: string;
+  blocked?: boolean;
+  connected: boolean;
+}
+/**
+ * GmailSendRequest is accepted only by the owner-facing board route. It binds
+ * the send to the exact preview and its one-time idempotency key.
+ */
+export interface GmailSendRequest {
+  confirmed: boolean;
+  preview_key: string;
+  content_hash: string;
+  cv: string;
+}
+export interface GmailSendReceipt {
+  job_changed?: boolean;
+  preview_key: string;
+  message_id: string;
+  sent_at: string;
+}
 
 //////////
 // source: hosted.go
@@ -417,6 +498,15 @@ export interface Location {
  * DefaultMaxKM is the maximum commute until the user sets one.
  */
 export const DefaultMaxKM = 10;
+/**
+ * MapsEmbedKeyEnv names the optional Google Maps Embed API browser key.
+ * The key is the owner's, restricted in Google Cloud to this board's
+ * referrer(s) and to the Maps Embed API only (docs/google-maps-embed.md);
+ * it is never hardcoded, stored in the database, or logged. Unset (the
+ * default) means the board offers a plain Google Maps link instead of an
+ * embedded map, and nothing is sent to Google until the user taps.
+ */
+export const MapsEmbedKeyEnv = "BRAVEDUCK_GOOGLE_MAPS_EMBED_KEY";
 /**
  * DistanceResult is what one UpdateDistances pass did.
  */

@@ -98,6 +98,11 @@ export interface Job {
   status: Status; // one of Stages (states.go)
   pinned: boolean;
   keep: boolean;
+  /**
+   * Favorite is the user's star: a personal shortlist, independent of
+   * pin (sort order), keep (sweep exemption) and stage.
+   */
+  favorite: boolean;
   notes: string;
   salary: string;
   skills: string; // comma-separated
@@ -105,6 +110,12 @@ export interface Job {
   jd_ai_summary: string;
   jd_full: string;
   discovery_source: string; // topcv/vietnamworks/joboko/careerlink/serpapi/linkedin/paste
+  /**
+   * Images are the posting's own pictures (Facebook group posts only,
+   * handed over by the scanner; braveduck never fetches them itself).
+   * Validated against the fbcdn allowlist before they are stored.
+   */
+  images?: string[];
   /**
    * Scoring (top-level, mirrors the winning A/B model's row).
    */

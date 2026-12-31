@@ -93,15 +93,22 @@ type museBatch struct {
 		From time.Time `json:"from"`
 		To   time.Time `json:"to"`
 	} `json:"window"`
-	Posts []struct {
-		PublishedAt time.Time `json:"published_at"`
-		Permalink   string    `json:"permalink"`
-		Text        string    `json:"text"`
-	} `json:"posts"`
+	Posts []musePost `json:"posts"`
 	// ScanStats is optional: omitted, the marshalled batch (and therefore
 	// its digest) is byte-identical to a legacy client's, so old payloads
 	// replay their original receipt after the upgrade.
 	ScanStats *service.MuseScanStats `json:"scan_stats,omitempty"`
+}
+
+// musePost is one submitted post. Images is optional (public-group post
+// pictures, fbcdn URLs only); omitempty keeps a legacy batch's marshalled
+// form — and digest — byte-identical, so old payloads replay their
+// original receipt.
+type musePost struct {
+	PublishedAt time.Time `json:"published_at"`
+	Permalink   string    `json:"permalink"`
+	Text        string    `json:"text"`
+	Images      []string  `json:"images,omitempty"`
 }
 
 // The SDK enforces the embedded contract before this handler runs.
@@ -143,6 +150,9 @@ func validateMuse(b museBatch) error {
 		}
 		if strings.TrimSpace(p.Text) == "" || len(p.Text) > 20000 {
 			return fmt.Errorf("post %d requires nonblank text of at most 20000 UTF-8 bytes", i+1)
+		}
+		if _, err := service.ValidatePostingImages(p.Images); err != nil {
+			return fmt.Errorf("post %d: %w", i+1, err)
 		}
 		// The schema constrains the host and entire path. Bind its group segment
 		// to the envelope as well, including during validation-only requests.
@@ -187,7 +197,7 @@ func museHandler(svc *service.Service, config bool) http.Handler {
 		}
 		posts := make([]service.GroupPost, 0, len(b.Posts))
 		for _, p := range b.Posts {
-			posts = append(posts, service.GroupPost{URL: p.Permalink, Text: p.Text})
+			posts = append(posts, service.GroupPost{URL: p.Permalink, Text: p.Text, Images: p.Images})
 		}
 		receipt, err := svc.DeliverMuseScan(ctx, service.MuseDelivery{
 			Group: b.GroupID, WindowFrom: b.Window.From, WindowTo: b.Window.To,
