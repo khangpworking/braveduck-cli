@@ -113,6 +113,9 @@ CVs and emails (your AI writes them; braveduck stores them and never sends)
   draft <id> [--notes N]      print an email brief
   draft <id> --file email.txt save the email ("Subject: ..." line, blank, body)
   draft <id> --sent|--reject  after sending it yourself, or to discard it
+  gmail connect|status|disconnect
+                             connect your own Gmail (OAuth, this computer
+                             only) for preview; braveduck never sends email
 
 Apply (you approve and submit each one; braveduck never clicks submit)
   apply <id>                  open the TopCV job in a window with your login;
@@ -248,6 +251,8 @@ func run(args []string) error {
 		return cmdCV(ctx, svc, rest)
 	case "draft":
 		return cmdDraft(ctx, svc, rest)
+	case "gmail":
+		return cmdGmail(ctx, svc, rest)
 	case "apply":
 		return cmdApply(ctx, svc, rest)
 	default:

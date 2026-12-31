@@ -9,7 +9,7 @@ import { toast } from 'sonner'
 import type { Job } from '@/lib/api'
 import { CVReady } from '@/lib/gen/jobs'
 import { notesAutosave } from '@/lib/jobEdit'
-import { download, draftOf, getRatingConfig, mailto, type Draft } from '@/lib/jobApi'
+import { disconnectGmail, download, draftOf, getGmailPreview, getGmailStatus, getRatingConfig, mailto, type Draft } from '@/lib/jobApi'
 import { locale } from '@/lib/i18n'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -78,6 +78,90 @@ export function Notes({ job, a }: { job: Job; a: JobActions }) {
   )
 }
 
+/**
+ * Gmail preview (owner/local, read-only): exactly what would be sent —
+ * recipient, subject, body and the CV PDF (base or tailored), bound by a
+ * content hash. There is no send button: braveduck never sends email
+ * (R-DOC05); the mailto button above stays the way to send. Connecting
+ * happens in the CLI (`braveduck gmail connect`).
+ */
+function GmailPreviewBlock({ job, dirty, onSave }: { job: Job; dirty: boolean; onSave: () => void }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const [cv, setCv] = useState<'base' | 'tailored' | ''>('')
+  useEffect(() => {
+    if (dirty) setOpen(false)
+  }, [dirty])
+  const status = useQuery({ queryKey: ['gmail-status'], queryFn: getGmailStatus, enabled: open })
+  const preview = useQuery({
+    queryKey: ['gmail-preview', job.id, cv, job.draft_email, job.cv_version],
+    queryFn: () => getGmailPreview(job.id, cv),
+    enabled: open,
+  })
+  if (!open) {
+    return (
+      <div className="space-y-1">
+        <Button variant="outline" className="h-11" onClick={() => dirty ? onSave() : setOpen(true)}>
+        <Mail />
+          {dirty ? t('Save changes and preview') : t('Preview with Gmail')}
+        </Button>
+        {dirty && <p className="text-sm text-muted-foreground">{t('Save your edited email before previewing it.')}</p>}
+      </div>
+    )
+  }
+  const p = preview.data
+  return (
+    <div className="space-y-2 rounded-xl border border-dashed p-3 text-sm">
+      <p className="font-medium">{t('Gmail preview — nothing is sent')}</p>
+      <p className="text-muted-foreground">
+        {status.data?.connected
+          ? t('Gmail connected. braveduck still never sends email; send from your own mail app.')
+          : status.data?.configured
+            ? t('Gmail not connected. Run `braveduck gmail connect` on this computer to connect.')
+            : t('Gmail not configured on this computer (see docs/gmail-connect.md).')}
+      </p>
+      <div className="flex flex-wrap gap-2" role="group" aria-label={t('CV to attach')}>
+        {(['', 'base', 'tailored'] as const).map(src => (
+          <Button key={src || 'auto'} variant={cv === src ? 'default' : 'outline'} className="h-9"
+            onClick={() => setCv(src)}>
+            {src === 'base' ? t('My main CV') : src === 'tailored' ? t('CV for this job') : t('Automatic')}
+          </Button>
+        ))}
+      </div>
+      {preview.isPending ? (
+        <p className="text-muted-foreground">{t('Loading…')}</p>
+      ) : preview.isError ? (
+        <p className="text-destructive">{t((preview.error as Error).message)}</p>
+      ) : p ? (
+        <dl className="grid gap-1">
+          <div><dt className="inline font-medium">{t('To')}: </dt><dd className="inline">{p.to}</dd></div>
+          <div><dt className="inline font-medium">{t('Subject')}: </dt><dd className="inline">{p.subject}</dd></div>
+          <div className="whitespace-pre-wrap rounded-lg bg-muted/50 p-2">{p.body}</div>
+          <div>
+            <dt className="inline font-medium">{t('Attachment')}: </dt>
+            <dd className="inline">
+              {p.cv.name} ({Math.max(1, Math.round(p.cv.size / 1024))} KB)
+              {p.cv.version ? ` · ${t('Version {n}', { n: p.cv.version })}` : ''}
+            </dd>
+          </div>
+          <div className="break-all text-xs text-muted-foreground">
+            SHA-256 {p.cv.sha256} · {t('Content hash')} {p.content_hash}
+          </div>
+        </dl>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="quiet" className="h-9" onClick={() => setOpen(false)}>{t('Close preview')}</Button>
+        {status.data?.connected && (
+          <Button variant="quiet" className="h-9" onClick={() =>
+            disconnectGmail().then(() => status.refetch()).catch((e: Error) => toast.error(t(e.message)))}>
+            {t('Disconnect Gmail')}
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function EmailDraft({ job, a, d }: { job: Job; a: JobActions; d: Draft }) {
   const { t } = useTranslation()
   const [v, setV] = useState(d)
@@ -86,6 +170,7 @@ function EmailDraft({ job, a, d }: { job: Job; a: JobActions; d: Draft }) {
   // A new draft (from the AI) replaces what is shown; a refetch of the same one doesn't.
   useEffect(() => setV({ to: d.to, subject: d.subject, body: d.body }), [d.to, d.subject, d.body])
   const sent = job.draft_status === 'sent'
+  const dirty = v.to !== d.to || v.subject !== d.subject || v.body !== d.body
   const send = () =>
     a.draft.save.mutate(v, {
       onSuccess: () => {
@@ -124,6 +209,7 @@ function EmailDraft({ job, a, d }: { job: Job; a: JobActions; d: Draft }) {
               {t('Discard')}
             </Button>
           </div>
+          <GmailPreviewBlock job={job} dirty={dirty} onSave={() => a.draft.save.mutate(v)} />
         </>
       )}
       <AlertDialog open={asking} onOpenChange={setAsking}>

@@ -393,6 +393,64 @@ export const MaxPostingImages = 10;
 export const MaxGroupPosts = 200;
 
 //////////
+// source: gmail.go
+
+/**
+ * Gmail OAuth client credentials come from the environment, like the Maps
+ * Embed key: the owner's own Google Cloud Desktop client, never hardcoded,
+ * never logged, never stored.
+ */
+export const GmailClientIDEnv = "BRAVEDUCK_GMAIL_CLIENT_ID";
+/**
+ * Gmail OAuth client credentials come from the environment, like the Maps
+ * Embed key: the owner's own Google Cloud Desktop client, never hardcoded,
+ * never logged, never stored.
+ */
+export const GmailClientSecretEnv = "BRAVEDUCK_GMAIL_CLIENT_SECRET";
+/**
+ * GmailSendScope is the only scope ever requested.
+ */
+export const GmailSendScope = "https://www.googleapis.com/auth/gmail.send";
+/**
+ * GmailStatus is what any face may see about the connection: never a token.
+ */
+export interface GmailStatus {
+  configured: boolean; // client id+secret present in env
+  connected: boolean;
+  scope?: string;
+  connected_at?: string;
+  /**
+   * NeedsReconnect: a row exists but its sealed token no longer opens
+   * (key changed / tampered), so the owner should connect again.
+   */
+  needs_reconnect?: boolean;
+}
+/**
+ * GmailPreviewCV is the exact CV PDF a preview is bound to.
+ */
+export interface GmailPreviewCV {
+  source: string; // "base" or "tailored"
+  name: string;
+  size: number /* int */;
+  sha256: string;
+  version?: number /* int */; // tailored CV version
+}
+/**
+ * GmailPreview is exactly what would be sent for a job's draft: recipient,
+ * subject, body and the CV PDF, bound by ContentHash. It is a review
+ * surface only — there is no send operation behind it.
+ */
+export interface GmailPreview {
+  job_id: number /* int64 */;
+  to: string;
+  subject: string;
+  body: string;
+  cv: GmailPreviewCV;
+  content_hash: string;
+  connected: boolean;
+}
+
+//////////
 // source: hosted.go
 
 /**

@@ -167,6 +167,17 @@ var migrations = []string{
 	// JSON array of fbcdn URLs. On the job row, so hosted accounts never
 	// see each other's images; deleting the job deletes them with it.
 	`ALTER TABLE jobs ADD COLUMN images TEXT NOT NULL DEFAULT '[]';`,
+	// 20: the owner's Gmail connection (OAuth Desktop, loopback): one row,
+	// the refresh token vault-sealed (the store never sees plaintext).
+	// Per board: the row lives in this board's database and the vault key
+	// in this board's data dir, so another account can never open it.
+	// There is deliberately no send path in this schema (R-DOC05).
+	`CREATE TABLE IF NOT EXISTS gmail_connection (
+	   id INTEGER PRIMARY KEY CHECK (id = 1),
+	   token_enc BLOB NOT NULL,
+	   scope TEXT NOT NULL DEFAULT '',
+	   connected_at TEXT NOT NULL DEFAULT ''
+	 );`,
 }
 
 // Open opens (creating if needed) the database at path and migrates it to the

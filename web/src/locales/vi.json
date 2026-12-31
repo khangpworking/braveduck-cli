@@ -910,5 +910,20 @@
   "Open the workplace in Google Maps": "Mở nơi làm việc trong Google Maps",
   "Map of the workplace": "Bản đồ nơi làm việc",
   "Google Maps uses the workplace address. Your home address stays private.": "Google Maps dùng địa chỉ nơi làm việc. BraveDuck không gửi địa chỉ nhà của bạn.",
-  "Open in Google Maps": "Mở trong Google Maps"
+  "Open in Google Maps": "Mở trong Google Maps",
+  "Preview with Gmail": "Xem trước với Gmail",
+  "Save changes and preview": "Lưu thay đổi và xem trước",
+  "Save your edited email before previewing it.": "Hãy lưu email đã sửa trước khi xem trước.",
+  "Gmail preview — nothing is sent": "Xem trước Gmail — không gửi gì cả",
+  "Gmail connected. braveduck still never sends email; send from your own mail app.": "Gmail đã kết nối. braveduck vẫn không bao giờ gửi email; hãy gửi từ ứng dụng mail của bạn.",
+  "Gmail not connected. Run `braveduck gmail connect` on this computer to connect.": "Gmail chưa kết nối. Chạy `braveduck gmail connect` trên máy này để kết nối.",
+  "Gmail not configured on this computer (see docs/gmail-connect.md).": "Gmail chưa được cấu hình trên máy này (xem docs/gmail-connect.md).",
+  "CV to attach": "CV đính kèm",
+  "My main CV": "CV chính của tôi",
+  "Automatic": "Tự động",
+  "Loading…": "Đang tải…",
+  "Attachment": "Tệp đính kèm",
+  "Content hash": "Hash nội dung",
+  "Close preview": "Đóng xem trước",
+  "Disconnect Gmail": "Ngắt kết nối Gmail"
 }

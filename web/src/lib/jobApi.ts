@@ -11,6 +11,13 @@ export type ApplyPrep = service.ApplyPrep
 export type Ask = wire.AskReply
 export type RatingRequest = service.RatingRequest
 export type Draft = service.Draft
+export type GmailStatus = service.GmailStatus
+export type GmailPreview = service.GmailPreview
+/** Gmail connection state (owner/local). There is no send call: preview only. */
+export const getGmailStatus = () => api<GmailStatus>('GET', '/gmail/status')
+export const disconnectGmail = () => api<{ disconnected: boolean; revoked: boolean }>('DELETE', '/gmail/connection')
+export const getGmailPreview = (id: number, cv: 'base' | 'tailored' | '') =>
+  api<GmailPreview>('GET', `/jobs/${id}/gmail-preview${cv ? `?cv=${cv}` : ''}`)
 
 export const getPlatforms = () => api<Platform[]>('GET', '/platforms')
 /** The owner's referrer/API-restricted Maps Embed key, '' when unconfigured. */
