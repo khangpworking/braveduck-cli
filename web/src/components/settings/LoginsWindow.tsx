@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Q, S, hostedOf, type Platform } from '@/lib/settings'
 import { N_ } from '@/lib/n'
+import { reloginToast } from '@/lib/relogin'
 import { locale } from '@/lib/i18n'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -69,10 +70,9 @@ function LoginsBody({ hosted }: { hosted: boolean }) {
     },
     onError: e => {
       const message = e instanceof Error ? e.message : String(e)
-      const expired = /your TopCV login has expired|braveduck login topcv/i.test(message)
       toast.error(
         t('Sync failed: {error}', { error: err(e) }),
-        expired ? { action: { label: t('Log in again'), onClick: () => connect.mutate('topcv') } } : undefined,
+        reloginToast(message, hosted, t('Log in again'), id => connect.mutate(id)),
       )
     },
     onSettled: done,
