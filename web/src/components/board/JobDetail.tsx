@@ -332,7 +332,7 @@ function WorkMap({ job }: { job: Job }) {
   return (
     <div className="space-y-2">
       {!shown ? (
-        <Button variant="outline" className="h-11" onClick={() => setShown(true)}>
+        <Button variant="outline" className="min-h-11 h-auto max-w-full whitespace-normal" onClick={() => setShown(true)}>
           <MapPin />
           {t('Show the workplace on Google Maps')}
         </Button>
@@ -348,7 +348,7 @@ function WorkMap({ job }: { job: Job }) {
           className="h-72 w-full rounded-lg border"
         />
       ) : (
-        <Button asChild variant="outline" className="h-11">
+        <Button asChild variant="outline" className="min-h-11 h-auto max-w-full whitespace-normal">
           <a href={mapsSearchUrl(address)} target="_blank" rel="noopener noreferrer">
             <MapPin />
             {t('Open the workplace in Google Maps')}
@@ -680,7 +680,7 @@ function Detail({ job, phone, onBack, onMove, onDeleted }: {
                   href={postingUrl(job)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-sm font-medium underline-offset-2 hover:bg-muted hover:underline"
+                  className="inline-flex min-h-10 max-w-full items-center gap-1 rounded-full border px-2.5 py-1 text-sm font-medium underline-offset-2 hover:bg-muted hover:underline"
                 >
                   {t('See the original posting')}
                   <ArrowUpRight className="size-4" />

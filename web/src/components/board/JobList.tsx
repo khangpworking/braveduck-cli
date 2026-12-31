@@ -32,46 +32,46 @@ export const JobRow = memo(function JobRow({ job, current, onOpen }: { job: Job;
         current && 'border-l-primary bg-muted',
       )}
     >
-    <button
-      type="button"
-      data-job={job.id}
-      onClick={() => onOpen(job)}
-      aria-current={current || undefined}
-      className="flex min-w-0 flex-1 items-center gap-4 px-4 py-3.5 text-left"
-    >
-      <GradeBadge job={job} />
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-1.5 text-body leading-snug font-semibold">
-          {job.pinned && <Pin className="size-4 shrink-0 text-muted-foreground" aria-label={t('Pinned')} />}
-          <span className="truncate">{job.title}</span>
-        </span>
-        <span className="flex items-center gap-1.5 text-small text-muted-foreground">
-          <SiteIcon id={job.discovery_source} label={t(sourceName(job.discovery_source))} />
-          <span className="truncate">
-            <Company job={job} />
+      <button
+        type="button"
+        data-job={job.id}
+        onClick={() => onOpen(job)}
+        aria-current={current || undefined}
+        className="flex min-w-0 flex-1 items-center gap-4 px-4 py-3.5 text-left"
+      >
+        <GradeBadge job={job} />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5 text-body leading-snug font-semibold">
+            {job.pinned && <Pin className="size-4 shrink-0 text-muted-foreground" aria-label={t('Pinned')} />}
+            <span className="truncate">{job.title}</span>
+          </span>
+          <span className="flex items-center gap-1.5 text-small text-muted-foreground">
+            <SiteIcon id={job.discovery_source} label={t(sourceName(job.discovery_source))} />
+            <span className="truncate">
+              <Company job={job} />
+            </span>
+          </span>
+          <span className="block text-body">
+            <PayKm job={job} />
+          </span>
+          <span className="flex flex-wrap gap-x-3">
+            <Due job={job} />
+            <Warning job={job} />
           </span>
         </span>
-        <span className="block text-body">
-          <PayKm job={job} />
-        </span>
-        <span className="flex flex-wrap gap-x-3">
-          <Due job={job} />
-          <Warning job={job} />
-        </span>
-      </span>
-    </button>
-    <Button
-      variant="ghost"
-      size="icon"
-      className="mr-2 size-11 shrink-0"
-      aria-pressed={job.favorite}
-      aria-label={job.favorite ? t('Remove from Favorites') : t('Add to Favorites')}
-      title={job.favorite ? t('Remove from Favorites') : t('Add to Favorites')}
-      disabled={star.isPending}
-      onClick={() => star.mutate()}
-    >
-      <Star className={cn('size-5', job.favorite && 'fill-current text-warning')} />
-    </Button>
+      </button>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="mr-2 size-11 shrink-0"
+        aria-pressed={job.favorite}
+        aria-label={job.favorite ? t('Remove from Favorites') : t('Add to Favorites')}
+        title={job.favorite ? t('Remove from Favorites') : t('Add to Favorites')}
+        disabled={star.isPending}
+        onClick={() => star.mutate()}
+      >
+        <Star className={cn('size-5', job.favorite && 'fill-current text-warning')} />
+      </Button>
     </div>
   )
 })
