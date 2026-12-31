@@ -55,6 +55,16 @@
           "text": {
             "type": "string",
             "pattern": "\\S"
+          },
+          "images": {
+            "type": "array",
+            "maxItems": 10,
+            "description": "Optional: the public post's picture URLs (https on *.fbcdn.net only). Omit when unknown; older batches without it stay valid. BraveDuck stores and shows them, never fetches them.",
+            "items": {
+              "type": "string",
+              "maxLength": 2048,
+              "pattern": "^https://[a-z0-9.-]+\\.fbcdn\\.net/\\S+$"
+            }
           }
         },
         "required": [

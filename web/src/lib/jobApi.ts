@@ -13,6 +13,8 @@ export type RatingRequest = service.RatingRequest
 export type Draft = service.Draft
 
 export const getPlatforms = () => api<Platform[]>('GET', '/platforms')
+/** The owner's referrer/API-restricted Maps Embed key, '' when unconfigured. */
+export const getMapsConfig = () => api<wire.MapsConfig>('GET', '/maps-config')
 export const getRatingConfig = () => api<RatingConfig>('GET', '/rating-config')
 
 export const edit = (id: number, p: JobPatch) => api<Job>('PATCH', `/jobs/${id}`, p)

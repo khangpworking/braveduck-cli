@@ -12,6 +12,7 @@ import (
 	"context"
 	"database/sql"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -162,6 +163,10 @@ var migrations = []string{
 	// database exactly like pinned/keep — never visible to another account.
 	`ALTER TABLE jobs ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0;
 	 CREATE INDEX IF NOT EXISTS idx_jobs_favorite ON jobs(favorite) WHERE favorite = 1;`,
+	// 19: the posting's images (Facebook group posts, via the scanner) as a
+	// JSON array of fbcdn URLs. On the job row, so hosted accounts never
+	// see each other's images; deleting the job deletes them with it.
+	`ALTER TABLE jobs ADD COLUMN images TEXT NOT NULL DEFAULT '[]';`,
 }
 
 // Open opens (creating if needed) the database at path and migrates it to the
@@ -250,11 +255,12 @@ const selectCols = `
   COALESCE(topcv_status,''), COALESCE(vnw_status,''),
   COALESCE(company_active_date,''), company_distance_km, COALESCE(company_geo_status,''),
   COALESCE(company_masothue_url,''), COALESCE(company_masothue_name,''),
-  COALESCE(company_tax_code,''), COALESCE(company_reg_status,'')`
+  COALESCE(company_tax_code,''), COALESCE(company_reg_status,''), COALESCE(images,'[]')`
 
 func scanJob(sc interface{ Scan(...any) error }) (jobs.Job, error) {
 	var j jobs.Job
 	var pinned, keep, favorite int
+	var images string
 	var score, dist sql.NullFloat64
 	var cvVer sql.NullInt64
 	err := sc.Scan(
@@ -272,12 +278,16 @@ func scanJob(sc interface{ Scan(...any) error }) (jobs.Job, error) {
 		&j.TopcvStatus, &j.VnwStatus,
 		&j.CompanyActiveDate, &dist, &j.CompanyGeoStatus,
 		&j.CompanyInfoURL, &j.CompanyLegalName,
-		&j.CompanyTaxCode, &j.CompanyRegStatus,
+		&j.CompanyTaxCode, &j.CompanyRegStatus, &images,
 	)
 	if err != nil {
 		return jobs.Job{}, err
 	}
 	j.Pinned, j.Keep, j.Favorite = pinned != 0, keep != 0, favorite != 0
+	if images != "" && images != "[]" {
+		// A corrupt value reads as no images, never as a failed job load.
+		_ = json.Unmarshal([]byte(images), &j.Images)
+	}
 	j.Score, j.HasScore = score.Float64, score.Valid
 	j.CompanyDistanceKM, j.HasDistance = dist.Float64, dist.Valid
 	if cvVer.Valid {
@@ -300,7 +310,7 @@ var writeCols = []string{
 	"topcv_status", "vnw_status",
 	"company_active_date", "company_distance_km", "company_geo_status",
 	"company_masothue_url", "company_masothue_name",
-	"company_tax_code", "company_reg_status",
+	"company_tax_code", "company_reg_status", "images",
 }
 
 func writeArgs(j jobs.Job) []any {
@@ -322,8 +332,20 @@ func writeArgs(j jobs.Job) []any {
 		j.TopcvStatus, j.VnwStatus,
 		j.CompanyActiveDate, nf(j.CompanyDistanceKM, j.HasDistance), j.CompanyGeoStatus,
 		j.CompanyInfoURL, j.CompanyLegalName,
-		j.CompanyTaxCode, j.CompanyRegStatus,
+		j.CompanyTaxCode, j.CompanyRegStatus, imagesJSON(j.Images),
 	}
+}
+
+// imagesJSON is the stored form of a job's posting images.
+func imagesJSON(images []string) string {
+	if len(images) == 0 {
+		return "[]"
+	}
+	b, err := json.Marshal(images)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
 }
 
 func b2i(b bool) int {

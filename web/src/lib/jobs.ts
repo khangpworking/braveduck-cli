@@ -224,3 +224,18 @@ export const registerUrl = (j: Job) => (j.company_info_url.startsWith('https://d
 
 /** The posting's link, if it's a web link: job text is hostile, and javascript: or data: links mustn't become clickable. */
 export const postingUrl = (j: Job) => (/^https?:\/\//i.test(j.url.trim()) ? j.url.trim() : '')
+
+/**
+ * The posting's pictures, only the ones the server would have accepted:
+ * https on Facebook's image CDN. Job data is hostile, so re-check here
+ * before anything becomes an <img> (the server validates on the way in).
+ */
+export const postingImages = (j: Job): string[] =>
+  (j.images ?? []).filter(u => {
+    try {
+      const p = new URL(u)
+      return p.protocol === 'https:' && p.hostname.toLowerCase().endsWith('.fbcdn.net') && !p.port && !p.username && !p.password && p.pathname !== '/' && u.length <= 2048
+    } catch {
+      return false
+    }
+  }).slice(0, 10)

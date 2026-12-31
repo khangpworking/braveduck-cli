@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { Job, TodayGroup } from './api'
 import * as gen from './gen/jobs'
-import { STAGES, dealbreakerText, grade, matches, rateButton, payTop, postingUrl, pay, registerUrl, payUndisclosed, shortCompany, sortJobs, steps, todayEntries } from './jobs'
+import { STAGES, dealbreakerText, grade, matches, rateButton, payTop, postingImages, postingUrl, pay, registerUrl, payUndisclosed, shortCompany, sortJobs, steps, todayEntries } from './jobs'
 
 const job = (over: Partial<Job>): Job =>
   ({
@@ -121,4 +121,23 @@ test('a job waiting for a rater can be rated: pending is at rest, not in flight'
 
 test('the lane list is the server\'s, in order', () => {
   expect(STAGES.map(s => s.id)).toEqual([gen.StageSaved, gen.StageWaiting, gen.StageApplied, gen.StageInterview, gen.StageOffer, gen.StageClosed])
+})
+
+test('posting images only pass the fbcdn allowlist', () => {
+  const good = 'https://scontent.fhan2-5.fna.fbcdn.net/v/t39/1_n.jpg?oh=x'
+  expect(postingImages(job({ images: [good] }))).toEqual([good])
+  expect(postingImages(job({}))).toEqual([])
+  expect(
+    postingImages(
+      job({
+        images: [
+          'https://evil.example.com/x.jpg',
+          'http://scontent.fna.fbcdn.net/x.jpg',
+          'https://fbcdn.net.evil.example.com/x.jpg',
+          'javascript:alert(1)',
+          good,
+        ],
+      }),
+    ),
+  ).toEqual([good])
 })

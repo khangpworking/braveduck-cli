@@ -112,6 +112,7 @@ func Handler(st *store.Store, svc *service.Service, token string) http.Handler {
 	mux.HandleFunc("POST /api/agent-key", s.newAgentKey)
 	mux.HandleFunc("DELETE /api/agent-key", s.revokeAgentKey)
 	mux.HandleFunc("GET /api/location", s.getLocation)
+	mux.HandleFunc("GET /api/maps-config", s.getMapsConfig)
 	mux.HandleFunc("PUT /api/location", s.putLocation)
 	mux.HandleFunc("DELETE /api/location", s.deleteLocation)
 	mux.HandleFunc("GET /api/places", s.searchPlaces)
@@ -239,6 +240,7 @@ func (s *server) listJobs(w http.ResponseWriter, r *http.Request) {
 	if err == nil && r.URL.Query().Get("view") == "list" {
 		for i := range list {
 			list[i].FullJD, list[i].AISummary, list[i].DraftEmail = "", "", ""
+			list[i].Images = nil
 		}
 	}
 	reply(w, http.StatusOK, list, err)
@@ -337,6 +339,7 @@ func (s *server) listFavorites(w http.ResponseWriter, r *http.Request) {
 	if err == nil && r.URL.Query().Get("view") == "list" {
 		for i := range list {
 			list[i].FullJD, list[i].AISummary, list[i].DraftEmail = "", "", ""
+			list[i].Images = nil
 		}
 	}
 	reply(w, http.StatusOK, FavoritesReply{Jobs: list, Count: len(list), Total: total}, err)

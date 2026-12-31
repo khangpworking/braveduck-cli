@@ -898,5 +898,17 @@
   "Added to Favorites": "Đã thêm vào Yêu thích",
   "Removed from Favorites": "Đã bỏ khỏi Yêu thích",
   "See the original posting": "Xem tin tuyển dụng gốc",
-  "No favorites yet. Tap the star on a job to keep it here.": "Chưa có việc yêu thích. Bấm ngôi sao trên một việc để giữ nó ở đây."
+  "No favorites yet. Tap the star on a job to keep it here.": "Chưa có việc yêu thích. Bấm ngôi sao trên một việc để giữ nó ở đây.",
+  "Pictures from the posting": "Ảnh trong tin tuyển dụng",
+  "Open picture {n} of {total}": "Mở ảnh {n}/{total}",
+  "Picture {n} of {total}": "Ảnh {n}/{total}",
+  "Picture from the posting": "Ảnh trong tin tuyển dụng",
+  "The pictures no longer load.": "Ảnh không còn tải được nữa.",
+  "Previous": "Ảnh trước",
+  "Show the workplace on Google Maps": "Xem nơi làm việc trên Google Maps",
+  "Loading the map…": "Đang tải bản đồ…",
+  "Open the workplace in Google Maps": "Mở nơi làm việc trong Google Maps",
+  "Map of the workplace": "Bản đồ nơi làm việc",
+  "Google Maps uses the workplace address. Your home address stays private.": "Google Maps dùng địa chỉ nơi làm việc. BraveDuck không gửi địa chỉ nhà của bạn.",
+  "Open in Google Maps": "Mở trong Google Maps"
 }

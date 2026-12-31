@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -84,6 +86,26 @@ func (s *Service) SetLocation(ctx context.Context, p geo.Point, label string, ma
 	s.logEvent(ctx, "info", "Location updated")
 	_, _ = s.UpdateDistances(ctx, 0) // cached only; new addresses are looked up in the background
 	return s.GetLocation(ctx)
+}
+
+// MapsEmbedKeyEnv names the optional Google Maps Embed API browser key.
+// The key is the owner's, restricted in Google Cloud to this board's
+// referrer(s) and to the Maps Embed API only (docs/google-maps-embed.md);
+// it is never hardcoded, stored in the database, or logged. Unset (the
+// default) means the board offers a plain Google Maps link instead of an
+// embedded map, and nothing is sent to Google until the user taps.
+const MapsEmbedKeyEnv = "BRAVEDUCK_GOOGLE_MAPS_EMBED_KEY"
+
+var mapsEmbedKeyRE = regexp.MustCompile(`^[A-Za-z0-9_-]{10,100}$`)
+
+// MapsEmbedKey returns the configured Embed key, or "" when unset or
+// malformed (a malformed value is treated as unconfigured, never echoed).
+func (s *Service) MapsEmbedKey() string {
+	k := strings.TrimSpace(os.Getenv(MapsEmbedKeyEnv))
+	if !mapsEmbedKeyRE.MatchString(k) {
+		return ""
+	}
+	return k
 }
 
 // ClearLocation forgets the user's location and all job distances.

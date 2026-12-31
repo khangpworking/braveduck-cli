@@ -375,7 +375,18 @@ export const MaxFBGroups = 30;
 export interface GroupPost {
   url: string; // its permalink
   text: string; // the post's text
+  /**
+   * Images are the post's picture URLs, optional: a scanner that doesn't
+   * send them (every older client) behaves exactly as before. Only
+   * public-group posts reach here, and only fbcdn URLs are accepted
+   * (ValidatePostingImages); braveduck never fetches them itself.
+   */
+  images?: string[];
 }
+/**
+ * MaxPostingImages caps the pictures kept for one posting.
+ */
+export const MaxPostingImages = 10;
 /**
  * MaxGroupPosts caps the posts taken from one group in one hand-over.
  */
@@ -417,6 +428,15 @@ export interface Location {
  * DefaultMaxKM is the maximum commute until the user sets one.
  */
 export const DefaultMaxKM = 10;
+/**
+ * MapsEmbedKeyEnv names the optional Google Maps Embed API browser key.
+ * The key is the owner's, restricted in Google Cloud to this board's
+ * referrer(s) and to the Maps Embed API only (docs/google-maps-embed.md);
+ * it is never hardcoded, stored in the database, or logged. Unset (the
+ * default) means the board offers a plain Google Maps link instead of an
+ * embedded map, and nothing is sent to Google until the user taps.
+ */
+export const MapsEmbedKeyEnv = "BRAVEDUCK_GOOGLE_MAPS_EMBED_KEY";
 /**
  * DistanceResult is what one UpdateDistances pass did.
  */

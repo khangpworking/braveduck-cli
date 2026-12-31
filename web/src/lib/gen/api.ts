@@ -114,6 +114,14 @@ export interface LocationRequest {
   max_km: number /* float64 */;
 }
 /**
+ * MapsConfig tells the board whether the Google Maps embed is configured.
+ * EmbedKey is a browser key the owner restricted by referrer + API; empty
+ * means "use the plain Google Maps link".
+ */
+export interface MapsConfig {
+  embed_key: string;
+}
+/**
  * ProfileText replaces the profile's Markdown.
  */
 export interface ProfileText {

@@ -43,6 +43,11 @@ type Job struct {
 
 	DiscoverySource string `json:"discovery_source"` // topcv/vietnamworks/joboko/careerlink/serpapi/linkedin/paste
 
+	// Images are the posting's own pictures (Facebook group posts only,
+	// handed over by the scanner; braveduck never fetches them itself).
+	// Validated against the fbcdn allowlist before they are stored.
+	Images []string `json:"images,omitempty"`
+
 	// Scoring (top-level, mirrors the winning A/B model's row).
 	Score          float64                `json:"score"`
 	HasScore       bool                   `json:"-"` // distinguishes score 0 from "not scored"

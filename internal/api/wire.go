@@ -104,6 +104,13 @@ type LocationRequest struct {
 	MaxKM float64 `json:"max_km"`
 }
 
+// MapsConfig tells the board whether the Google Maps embed is configured.
+// EmbedKey is a browser key the owner restricted by referrer + API; empty
+// means "use the plain Google Maps link".
+type MapsConfig struct {
+	EmbedKey string `json:"embed_key"`
+}
+
 // ProfileText replaces the profile's Markdown.
 type ProfileText struct {
 	Text string `json:"text"`
