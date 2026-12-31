@@ -7,7 +7,7 @@ People need to check the original listing and its images, find shortlisted jobs 
 - Put the original posting link beside the title. Add a persistent Favorites view independent of pin, keep and pipeline stage.
 - Let an eligible Facebook import include recruitment images. Keep old deliveries valid and keep the original link available.
 - Offer Google Maps on request for the job address, with a link fallback.
-- Propose an exception to R-DOC05 solely for a user confirming one exact Gmail message with a PDF. Keep the external mail app option. The owner must accept the exception before activation.
+- The owner approved the R-DOC05 exception on 2026-12-31 for one explicitly confirmed Gmail message with its reviewed PDF. Keep the external mail app option. AI, agent and scheduled sends remain prohibited. This decision covers Gmail only.
 
 ## Capabilities
 
@@ -24,4 +24,4 @@ People need to check the original listing and its images, find shortlisted jobs 
 
 ## Impact
 
-The change touches job persistence, the board, import validation, OAuth configuration, email delivery receipts and tests. No new agent permissions. No production data migration until deployment. Update the project context and product copy about sending only after owner acceptance.
+The change touches job persistence, the board, import validation, OAuth configuration, email delivery receipts and tests. No new agent permissions. No production data migration until deployment. Google Maps origin disclosure remains a separate proposal.

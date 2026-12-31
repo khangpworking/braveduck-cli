@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -37,6 +38,7 @@ func gmailSvc(t *testing.T) (*Service, string) {
 	origVault := openVault
 	openVault = vault.OpenFile
 	t.Cleanup(func() { openVault = origVault })
+	t.Setenv("BRAVEDUCK_GMAIL_CLIENT_FILE", "")
 	t.Setenv(GmailClientIDEnv, "test-client-id")
 	t.Setenv(GmailClientSecretEnv, "test-client-secret")
 	return s, dir
@@ -49,6 +51,8 @@ type fakeGoogle struct {
 	challenge string
 	revoked   string
 	scope     string
+	sentRaw   []byte
+	sendCount int
 }
 
 func newFakeGoogle(t *testing.T) *fakeGoogle {
@@ -57,6 +61,15 @@ func newFakeGoogle(t *testing.T) *fakeGoogle {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
+		if r.Form.Get("grant_type") == "refresh_token" {
+			if r.Form.Get("refresh_token") != "fake-refresh-token" {
+				http.Error(w, `{"error":"invalid_grant"}`, http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"access_token":"fake-send-access","scope":"https://www.googleapis.com/auth/gmail.send","token_type":"Bearer","expires_in":3600}`)
+			return
+		}
 		if r.Form.Get("grant_type") != "authorization_code" ||
 			r.Form.Get("code") != "fake-code" ||
 			r.Form.Get("client_id") != "test-client-id" {
@@ -76,11 +89,33 @@ func newFakeGoogle(t *testing.T) *fakeGoogle {
 		f.revoked = r.Form.Get("token")
 		w.WriteHeader(http.StatusOK)
 	})
+	mux.HandleFunc("/send", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer fake-send-access" {
+			http.Error(w, `{"error":{"message":"unauthorized"}}`, http.StatusUnauthorized)
+			return
+		}
+		var body struct {
+			Raw string `json:"raw"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
+			http.Error(w, `{"error":{"message":"bad body"}}`, http.StatusBadRequest)
+			return
+		}
+		raw, err := base64.RawURLEncoding.DecodeString(body.Raw)
+		if err != nil {
+			http.Error(w, `{"error":{"message":"bad raw"}}`, http.StatusBadRequest)
+			return
+		}
+		f.sentRaw = raw
+		f.sendCount++
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":"fake-message-1","threadId":"fake-thread"}`)
+	})
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)
-	origToken, origRevoke := gmailTokenURL, gmailRevokeURL
-	gmailTokenURL, gmailRevokeURL = f.srv.URL+"/token", f.srv.URL+"/revoke"
-	t.Cleanup(func() { gmailTokenURL, gmailRevokeURL = origToken, origRevoke })
+	origToken, origRevoke, origSend := gmailTokenURL, gmailRevokeURL, gmailSendURL
+	gmailTokenURL, gmailRevokeURL, gmailSendURL = f.srv.URL+"/token", f.srv.URL+"/revoke", f.srv.URL+"/send"
+	t.Cleanup(func() { gmailTokenURL, gmailRevokeURL, gmailSendURL = origToken, origRevoke, origSend })
 	return f
 }
 

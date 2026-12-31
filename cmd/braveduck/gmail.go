@@ -10,7 +10,7 @@ import (
 
 // cmdGmail: `gmail connect|status|disconnect`. Connecting is the OAuth
 // Desktop loopback flow on the owner's own computer; braveduck stores
-// only a sealed refresh token and still never sends email (R-DOC05) —
+// only a sealed refresh token. R-DOC11 limits sending to the board and
 // there is no `gmail send`, here or anywhere.
 func cmdGmail(ctx context.Context, svc *service.Service, args []string) error {
 	if len(args) == 0 {
@@ -28,7 +28,7 @@ func cmdGmail(ctx context.Context, svc *service.Service, args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("Gmail connected (scope %s, since %s). braveduck still never sends email — drafts go from your own mail app.\n",
+		fmt.Printf("Gmail connected (scope %s, since %s). Review and confirm each message separately on the board.\n",
 			st.Scope, st.ConnectedAt)
 		return nil
 	case "status":

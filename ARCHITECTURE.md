@@ -298,7 +298,7 @@ the board `cd web && npm run typecheck && npm run lint && npm test`
 > built), "no hosting, no accounts" (a shared server now exists), and the
 > API/CLI/MCP surface lists (all greatly expanded since), Mode B
 > (attach to a running Chrome — not built), and draft approve-and-send
-> (built as draft-only; braveduck never sends application email). Do not
+> (only the board can confirm an individual Gmail delivery under R-DOC11). Do not
 > implement from this part without checking the code first.
 
 > Working name: **braveduck-cli**. A local-first, single-binary Go tool for the

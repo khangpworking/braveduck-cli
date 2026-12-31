@@ -396,15 +396,11 @@ export const MaxGroupPosts = 200;
 // source: gmail.go
 
 /**
- * Gmail OAuth client credentials come from the environment, like the Maps
- * Embed key: the owner's own Google Cloud Desktop client, never hardcoded,
- * never logged, never stored.
+ * Gmail OAuth client settings accept environment values or the path to a Desktop client JSON file.
  */
 export const GmailClientIDEnv = "BRAVEDUCK_GMAIL_CLIENT_ID";
 /**
- * Gmail OAuth client credentials come from the environment, like the Maps
- * Embed key: the owner's own Google Cloud Desktop client, never hardcoded,
- * never logged, never stored.
+ * Gmail OAuth client settings accept environment values or the path to a Desktop client JSON file.
  */
 export const GmailClientSecretEnv = "BRAVEDUCK_GMAIL_CLIENT_SECRET";
 /**
@@ -415,7 +411,7 @@ export const GmailSendScope = "https://www.googleapis.com/auth/gmail.send";
  * GmailStatus is what any face may see about the connection: never a token.
  */
 export interface GmailStatus {
-  configured: boolean; // client id+secret present in env
+  configured: boolean; // OAuth desktop credentials available
   connected: boolean;
   scope?: string;
   connected_at?: string;
@@ -436,9 +432,7 @@ export interface GmailPreviewCV {
   version?: number /* int */; // tailored CV version
 }
 /**
- * GmailPreview is exactly what would be sent for a job's draft: recipient,
- * subject, body and the CV PDF, bound by ContentHash. It is a review
- * surface only — there is no send operation behind it.
+ * GmailPreview is a single time-limited review of a draft and its PDF.
  */
 export interface GmailPreview {
   job_id: number /* int64 */;
@@ -447,7 +441,25 @@ export interface GmailPreview {
   body: string;
   cv: GmailPreviewCV;
   content_hash: string;
+  preview_key: string;
+  blocked?: boolean;
   connected: boolean;
+}
+/**
+ * GmailSendRequest is accepted only by the owner-facing board route. It binds
+ * the send to the exact preview and its one-time idempotency key.
+ */
+export interface GmailSendRequest {
+  confirmed: boolean;
+  preview_key: string;
+  content_hash: string;
+  cv: string;
+}
+export interface GmailSendReceipt {
+  job_changed?: boolean;
+  preview_key: string;
+  message_id: string;
+  sent_at: string;
 }
 
 //////////

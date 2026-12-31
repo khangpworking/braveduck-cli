@@ -42,8 +42,9 @@ var Stages = jobs.Stages
 
 // Service wraps the store with the business rules.
 type Service struct {
-	st  *store.Store
-	now func() time.Time
+	gmail gmailReviews
+	st    *store.Store
+	now   func() time.Time
 
 	profilePath string         // see SetProfilePath / SetDataDir
 	plat        *platformState // see SetDataDir

@@ -8,7 +8,7 @@ import (
 // GmailConnection is the owner's Gmail OAuth connection for this board.
 // TokenEnc is the vault-sealed refresh token; the store never sees
 // plaintext, and no query here can return it to a face (the service only
-// unseals it to revoke on disconnect).
+// unseals it for status, refresh and revocation).
 type GmailConnection struct {
 	TokenEnc    []byte
 	Scope       string

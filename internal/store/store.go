@@ -171,13 +171,25 @@ var migrations = []string{
 	// the refresh token vault-sealed (the store never sees plaintext).
 	// Per board: the row lives in this board's database and the vault key
 	// in this board's data dir, so another account can never open it.
-	// There is deliberately no send path in this schema (R-DOC05).
 	`CREATE TABLE IF NOT EXISTS gmail_connection (
 	   id INTEGER PRIMARY KEY CHECK (id = 1),
 	   token_enc BLOB NOT NULL,
 	   scope TEXT NOT NULL DEFAULT '',
 	   connected_at TEXT NOT NULL DEFAULT ''
 	 );`,
+	// 21: one reviewed Gmail send reservation/receipt per preview key. A
+	// sending row is deliberately retained when the network outcome is
+	// unknown, so retrying the same preview can never send a duplicate.
+	`CREATE TABLE IF NOT EXISTS gmail_sends (
+	   preview_key    TEXT PRIMARY KEY,
+	   job_id         INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+	   content_hash   TEXT NOT NULL,
+	   status         TEXT NOT NULL CHECK(status IN ('sending','sent','rejected')),
+	   message_id     TEXT NOT NULL DEFAULT '',
+	   sent_at        TEXT NOT NULL DEFAULT ''
+	 );
+	 CREATE UNIQUE INDEX idx_gmail_pending ON gmail_sends(job_id) WHERE status = 'sending';
+	 CREATE UNIQUE INDEX idx_gmail_content ON gmail_sends(job_id, content_hash) WHERE status = 'sent';`,
 }
 
 // Open opens (creating if needed) the database at path and migrates it to the

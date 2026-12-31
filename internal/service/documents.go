@@ -18,7 +18,7 @@ import (
 // Tailored CVs and application emails, "bring your own AI" like rating:
 // braveduck hands the user's agent (or any AI chat) a brief — profile, job,
 // instructions — and stores what comes back. It never calls an LLM, holds no
-// API key and sends no email itself: "send" opens the user's own mail app.
+// API key and cannot send. The board handles Gmail confirmation separately.
 
 const cvInstructions = "Write a tailored CV for THIS job, in Markdown, using only facts from the " +
 	"candidate's profile — never invent employers, dates, degrees or numbers. Lead with a short summary " +
@@ -213,7 +213,7 @@ func (s *Service) SubmitDraft(ctx context.Context, id int64, d Draft) (jobs.Job,
 			return jobs.Job{}, fmt.Errorf("%w: %q isn't an email address", ErrInvalid, d.To)
 		}
 	}
-	if d.Subject == "" || len(d.Subject) > 300 {
+	if d.Subject == "" || len(d.Subject) > 300 || strings.ContainsAny(d.Subject, "\r\n") {
 		return jobs.Job{}, fmt.Errorf("%w: a subject (up to 300 characters) is required", ErrInvalid)
 	}
 	if utf8.RuneCountInString(d.Body) < 20 || utf8.RuneCountInString(d.Body) > 20_000 {

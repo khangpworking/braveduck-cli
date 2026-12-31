@@ -90,6 +90,8 @@ func Handler(st *store.Store, svc *service.Service, token string) http.Handler {
 	mux.HandleFunc("GET /api/gmail/status", s.getGmailStatus)
 	mux.HandleFunc("DELETE /api/gmail/connection", s.disconnectGmail)
 	mux.HandleFunc("GET /api/jobs/{id}/gmail-preview", s.getGmailPreview)
+	mux.HandleFunc("GET /api/jobs/{id}/gmail-preview.pdf", s.gmailAttachment)
+	mux.HandleFunc("POST /api/jobs/{id}/gmail-send", s.sendGmailPreview)
 	mux.HandleFunc("POST /api/jobs/{id}/apply", s.applyJob)
 	mux.HandleFunc("POST /api/jobs/{id}/apply/confirm", s.applyConfirm)
 	mux.HandleFunc("POST /api/jobs/{id}/pin", s.togglePin)
@@ -575,6 +577,10 @@ func reply(w http.ResponseWriter, code int, v any, err error) {
 		// client went away; nothing to write
 	case errors.Is(err, service.ErrNotFound):
 		writeErr(w, http.StatusNotFound, err)
+	case errors.Is(err, service.ErrGmailUnknown):
+		writeJSON(w, http.StatusConflict, ErrorReply{Code: "gmail_unknown", Error: err.Error()})
+	case errors.Is(err, service.ErrGmailStale):
+		writeJSON(w, http.StatusConflict, ErrorReply{Code: "gmail_stale", Error: err.Error()})
 	case errors.Is(err, service.ErrDuplicate), errors.Is(err, service.ErrConflict):
 		writeErr(w, http.StatusConflict, err)
 	case errors.Is(err, service.ErrInvalid):

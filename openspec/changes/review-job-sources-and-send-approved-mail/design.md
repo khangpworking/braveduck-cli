@@ -2,7 +2,7 @@
 
 ## Context
 
-R-PIP12 gives pin and keep lifecycle effects. R-ADD04 delegates Facebook reading. R-WEB03 sets no-referrer. R-DOC05 currently forbids all employer delivery. Owner review of these deltas precedes activation of exceptions.
+R-PIP12 gives pin and keep lifecycle effects. R-ADD04 delegates Facebook reading. R-WEB03 sets no-referrer. The owner approved the R-DOC11 exception to R-DOC05 on 2026-12-31. The separate R-WEB03 proposal is pending.
 
 ## Goals / Non-Goals
 

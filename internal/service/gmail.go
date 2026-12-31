@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -12,30 +13,25 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/mail"
+	"net/textproto"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/khangpworking/braveduck-cli/internal/core/jobs"
 	"github.com/khangpworking/braveduck-cli/internal/store"
 )
 
-// Gmail connect + preview (owner, local only). R-DOC05 today: braveduck
-// MUST never send an application email, so this file deliberately has no
-// send path at all — no Gmail send endpoint is called, no route, CLI
-// command, MCP tool, cron or agent can send. What exists: connecting the
-// owner's own Gmail over OAuth Desktop (loopback + PKCE) from the CLI,
-// a sealed refresh token per board, status/disconnect, and a read-only
-// preview of exactly what would be sent. Sending stays with the user's
-// own mail app (mailto) until the owner approves a rule change.
+// Gmail delivery requires a separate owner confirmation under R-DOC11.
 
-// Gmail OAuth client credentials come from the environment, like the Maps
-// Embed key: the owner's own Google Cloud Desktop client, never hardcoded,
-// never logged, never stored.
+// Gmail OAuth client settings accept environment values or the path to a Desktop client JSON file.
 const (
 	GmailClientIDEnv     = "BRAVEDUCK_GMAIL_CLIENT_ID"
 	GmailClientSecretEnv = "BRAVEDUCK_GMAIL_CLIENT_SECRET"
@@ -49,11 +45,12 @@ var (
 	gmailAuthURL   = "https://accounts.google.com/o/oauth2/v2/auth"
 	gmailTokenURL  = "https://oauth2.googleapis.com/token"
 	gmailRevokeURL = "https://oauth2.googleapis.com/revoke"
+	gmailSendURL   = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"
 )
 
 // gmailHTTPClient is swapped in tests; the timeout bounds token/revoke
 // calls so a hung endpoint can't wedge the CLI.
-var gmailHTTPClient = &http.Client{Timeout: 30 * time.Second}
+var gmailHTTPClient = &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 // gmailConnectTimeout bounds the whole wait for the loopback callback
 // (ConnectGmail timeout <= 0 means this default).
@@ -61,7 +58,7 @@ const gmailConnectTimeout = 5 * time.Minute
 
 // GmailStatus is what any face may see about the connection: never a token.
 type GmailStatus struct {
-	Configured  bool   `json:"configured"` // client id+secret present in env
+	Configured  bool   `json:"configured"` // OAuth desktop credentials available
 	Connected   bool   `json:"connected"`
 	Scope       string `json:"scope,omitempty"`
 	ConnectedAt string `json:"connected_at,omitempty"`
@@ -73,6 +70,25 @@ type GmailStatus struct {
 func gmailClientCreds() (id, secret string, ok bool) {
 	id = strings.TrimSpace(os.Getenv(GmailClientIDEnv))
 	secret = strings.TrimSpace(os.Getenv(GmailClientSecretEnv))
+	if id == "" && secret == "" {
+		if path := os.Getenv("BRAVEDUCK_GMAIL_CLIENT_FILE"); path != "" {
+			var cfg struct {
+				Installed struct {
+					ID     string `json:"client_id"`
+					Secret string `json:"client_secret"`
+				} `json:"installed"`
+			}
+			f, err := os.Open(path)
+			if err != nil {
+				return "", "", false
+			}
+			defer f.Close()
+			if json.NewDecoder(io.LimitReader(f, 64<<10)).Decode(&cfg) != nil {
+				return "", "", false
+			}
+			id, secret = strings.TrimSpace(cfg.Installed.ID), strings.TrimSpace(cfg.Installed.Secret)
+		}
+	}
 	return id, secret, id != "" && secret != ""
 }
 
@@ -111,7 +127,7 @@ func (s *Service) GmailStatus(ctx context.Context) (GmailStatus, error) {
 		return st, err
 	}
 	st.Scope, st.ConnectedAt = c.Scope, c.ConnectedAt
-	if _, err := s.gmailUnseal(c); err != nil {
+	if g, err := s.gmailUnseal(c); err != nil || c.Scope != GmailSendScope || g.Scope != GmailSendScope {
 		st.NeedsReconnect = true
 		return st, nil
 	}
@@ -188,7 +204,7 @@ func (s *Service) ConnectGmail(ctx context.Context, open func(url string) error,
 			return
 		}
 		if e := q.Get("error"); e != "" {
-			fail("Google refused: " + e)
+			fail("Google declined the connection")
 			return
 		}
 		code := q.Get("code")
@@ -250,7 +266,7 @@ func (s *Service) ConnectGmail(ctx context.Context, open func(url string) error,
 	if scope == "" {
 		scope = GmailSendScope
 	}
-	if !scopeHas(scope, GmailSendScope) {
+	if scope != GmailSendScope {
 		return GmailStatus{}, fmt.Errorf("%w: Google granted %q, not gmail.send — nothing was stored", ErrInvalid, scope)
 	}
 	now := s.now().UTC().Format(time.RFC3339)
@@ -359,15 +375,6 @@ func gmailRevoke(ctx context.Context, refreshToken string) bool {
 	return resp.StatusCode == http.StatusOK
 }
 
-func scopeHas(scope, want string) bool {
-	for _, f := range strings.Fields(scope) {
-		if f == want {
-			return true
-		}
-	}
-	return false
-}
-
 func randomToken() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
@@ -386,8 +393,6 @@ func pkcePair() (verifier, challenge string, err error) {
 	return verifier, base64.RawURLEncoding.EncodeToString(sum[:]), nil
 }
 
-// --- preview (read-only; sending is not implemented, R-DOC05) ---
-
 // GmailPreviewCV is the exact CV PDF a preview is bound to.
 type GmailPreviewCV struct {
 	Source  string `json:"source"` // "base" or "tailored"
@@ -397,9 +402,7 @@ type GmailPreviewCV struct {
 	Version int    `json:"version,omitempty"` // tailored CV version
 }
 
-// GmailPreview is exactly what would be sent for a job's draft: recipient,
-// subject, body and the CV PDF, bound by ContentHash. It is a review
-// surface only — there is no send operation behind it.
+// GmailPreview is a single time-limited review of a draft and its PDF.
 type GmailPreview struct {
 	JobID       int64          `json:"job_id"`
 	To          string         `json:"to"`
@@ -407,6 +410,8 @@ type GmailPreview struct {
 	Body        string         `json:"body"`
 	CV          GmailPreviewCV `json:"cv"`
 	ContentHash string         `json:"content_hash"`
+	PreviewKey  string         `json:"preview_key"`
+	Blocked     bool           `json:"blocked,omitempty"`
 	Connected   bool           `json:"connected"`
 }
 
@@ -417,16 +422,22 @@ func (s *Service) GmailPreviewFor(ctx context.Context, id int64, cvSource string
 	if err := s.gmailOwnerGate(); err != nil {
 		return GmailPreview{}, err
 	}
+	p, _, err := s.gmailPreviewAndPDF(ctx, id, cvSource)
+	return p, err
+}
+
+func (s *Service) gmailPreviewAndPDF(ctx context.Context, id int64, cvSource string) (GmailPreview, []byte, error) {
 	d, j, err := s.currentDraft(ctx, id)
 	if err != nil {
-		return GmailPreview{}, err
+		return GmailPreview{}, nil, err
 	}
 	to := strings.TrimSpace(d.To)
 	if to == "" {
 		to = strings.TrimSpace(j.ContactEmail)
 	}
-	if _, err := mail.ParseAddress(to); err != nil {
-		return GmailPreview{}, fmt.Errorf("%w: the draft has no valid recipient — add the company's email first", ErrInvalid)
+	addr, err := mail.ParseAddress(to)
+	if err != nil || strings.ContainsAny(to+d.Subject, "\r\n") {
+		return GmailPreview{}, nil, fmt.Errorf("%w: the draft has no valid recipient — add the company's email first", ErrInvalid)
 	}
 	if cvSource == "" {
 		if j.CVVersion > 0 {
@@ -435,13 +446,17 @@ func (s *Service) GmailPreviewFor(ctx context.Context, id int64, cvSource string
 			cvSource = "base"
 		}
 	}
+	source, err := s.gmailSource(ctx, j, cvSource)
+	if err != nil {
+		return GmailPreview{}, nil, err
+	}
 	var pdf []byte
 	var cv GmailPreviewCV
 	switch cvSource {
 	case "tailored":
 		b, _, err := s.JobCVPDF(ctx, id, j.CVVersion)
 		if err != nil {
-			return GmailPreview{}, err
+			return GmailPreview{}, nil, err
 		}
 		pdf = b
 		cv = GmailPreviewCV{Source: "tailored", Version: j.CVVersion,
@@ -449,24 +464,50 @@ func (s *Service) GmailPreviewFor(ctx context.Context, id int64, cvSource string
 	case "base":
 		b, name, err := s.baseCVPDF(ctx)
 		if err != nil {
-			return GmailPreview{}, err
+			return GmailPreview{}, nil, err
 		}
 		pdf = b
 		cv = GmailPreviewCV{Source: "base", Name: name}
 	default:
-		return GmailPreview{}, fmt.Errorf("%w: cv source must be \"base\" or \"tailored\"", ErrInvalid)
+		return GmailPreview{}, nil, fmt.Errorf("%w: cv source must be \"base\" or \"tailored\"", ErrInvalid)
+	}
+	if !bytes.HasPrefix(pdf, []byte("%PDF")) || len(pdf) > 10<<20 {
+		return GmailPreview{}, nil, fmt.Errorf("%w: expected a PDF up to 10 MiB", ErrInvalid)
 	}
 	sum := sha256.Sum256(pdf)
 	cv.Size = len(pdf)
 	cv.SHA256 = hex.EncodeToString(sum[:])
 	p := GmailPreview{
-		JobID: id, To: to, Subject: d.Subject, Body: d.Body, CV: cv,
+		JobID: id, To: addr.Address, Subject: d.Subject, Body: d.Body, CV: cv,
 	}
 	p.ContentHash = GmailContentHash(p)
-	if st, err := s.GmailStatus(ctx); err == nil {
-		p.Connected = st.Connected
+	key, err := randomToken()
+	if err != nil {
+		return GmailPreview{}, nil, err
 	}
-	return p, nil
+	p.PreviewKey = key
+	j2, err := s.GetJob(ctx, id)
+	if err != nil {
+		return GmailPreview{}, nil, err
+	}
+	after, err := s.gmailSource(ctx, j2, cvSource)
+	if err != nil || after != source {
+		return GmailPreview{}, nil, ErrGmailStale
+	}
+	p.Blocked, err = s.st.GmailBlocked(ctx, id, p.ContentHash)
+	if err != nil {
+		return GmailPreview{}, nil, err
+	}
+	c, err := s.st.GetGmailConnection(ctx)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return GmailPreview{}, nil, err
+	}
+	if _, _, configured := gmailClientCreds(); configured && !p.Blocked && c.Scope == GmailSendScope && jobs.IsOpen(j2.Status) && j2.DraftStatus == DraftReady {
+		g, e := s.gmailUnseal(c)
+		p.Connected = e == nil && g.Scope == GmailSendScope
+	}
+	s.rememberReview(gmailReview{preview: p, pdf: pdf, sender: sha256.Sum256(c.TokenEnc), source: source, expires: s.now().Add(10 * time.Minute)})
+	return p, pdf, nil
 }
 
 // GmailContentHash binds a preview to its exact contents: any change to
@@ -474,11 +515,139 @@ func (s *Service) GmailPreviewFor(ctx context.Context, id int64, cvSource string
 // stale preview can never silently stand for different content.
 func GmailContentHash(p GmailPreview) string {
 	h := sha256.New()
-	for _, f := range []string{p.To, p.Subject, p.Body, p.CV.Source, p.CV.Name, p.CV.SHA256} {
-		h.Write([]byte(f))
-		h.Write([]byte{0})
-	}
+	_ = json.NewEncoder(h).Encode([]any{p.JobID, p.To, p.Subject, p.Body, p.CV})
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// GmailSendRequest is accepted only by the owner-facing board route. It binds
+// the send to the exact preview and its one-time idempotency key.
+type GmailSendRequest struct {
+	Confirmed   bool   `json:"confirmed"`
+	PreviewKey  string `json:"preview_key"`
+	ContentHash string `json:"content_hash"`
+	CVSource    string `json:"cv"`
+}
+
+type GmailSendReceipt struct {
+	JobChanged bool   `json:"job_changed,omitempty"`
+	PreviewKey string `json:"preview_key"`
+	MessageID  string `json:"message_id"`
+	SentAt     string `json:"sent_at"`
+}
+
+func gmailRefreshAccessToken(ctx context.Context, clientID, clientSecret, refresh string) (string, error) {
+	form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refresh}, "client_id": {clientID}, "client_secret": {clientSecret}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, gmailTokenURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := gmailHTTPClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("refreshing the Gmail connection: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("%w: Gmail token refresh refused the request", ErrInvalid)
+	}
+	var tok gmailTokenReply
+	if err := json.Unmarshal(body, &tok); err != nil || tok.AccessToken == "" || (tok.Scope != "" && tok.Scope != GmailSendScope) {
+		return "", fmt.Errorf("%w: Gmail returned no access token", ErrInvalid)
+	}
+	return tok.AccessToken, nil
+}
+
+func gmailMIME(p GmailPreview, pdf []byte) ([]byte, error) {
+	if strings.ContainsAny(p.To, "\r\n") || strings.ContainsAny(p.Subject, "\r\n") || strings.ContainsAny(p.CV.Name, "\r\n") {
+		return nil, fmt.Errorf("%w: recipient or subject contains a line break", ErrInvalid)
+	}
+	addr, err := mail.ParseAddress(p.To)
+	if err != nil {
+		return nil, fmt.Errorf("%w: invalid recipient", ErrInvalid)
+	}
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	boundary := mw.Boundary()
+	// Gmail supplies the authenticated account as the default sender.
+	buf.WriteString("Date: " + time.Now().Format(time.RFC1123Z) + "\r\n")
+	buf.WriteString("To: " + addr.String() + "\r\n")
+	buf.WriteString("Subject: " + mime.QEncoding.Encode("UTF-8", p.Subject) + "\r\n")
+	buf.WriteString("MIME-Version: 1.0\r\n")
+	buf.WriteString("Content-Type: multipart/mixed; boundary=\"" + boundary + "\"\r\n\r\n")
+	textHeader := textproto.MIMEHeader{}
+	textHeader.Set("Content-Type", "text/plain; charset=UTF-8")
+	textHeader.Set("Content-Transfer-Encoding", "base64")
+	part, err := mw.CreatePart(textHeader)
+	if err != nil {
+		return nil, err
+	}
+	if err = writeMIMEBase64(part, []byte(p.Body)); err != nil {
+		return nil, err
+	}
+	attachHeader := textproto.MIMEHeader{}
+	attachHeader.Set("Content-Type", "application/pdf")
+	attachHeader.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": p.CV.Name}))
+	attachHeader.Set("Content-Transfer-Encoding", "base64")
+	part, err = mw.CreatePart(attachHeader)
+	if err != nil {
+		return nil, err
+	}
+	if err = writeMIMEBase64(part, pdf); err != nil {
+		return nil, err
+	}
+	if err := mw.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func writeMIMEBase64(w io.Writer, data []byte) error {
+	// 57 bytes give one RFC 2045 line of 76 encoded characters.
+	var line [78]byte
+	for len(data) > 0 {
+		n := min(57, len(data))
+		base64.StdEncoding.Encode(line[:], data[:n])
+		size := base64.StdEncoding.EncodedLen(n)
+		data = data[n:]
+		if len(data) > 0 {
+			copy(line[size:], "\r\n")
+			size += 2
+		}
+		if _, err := w.Write(line[:size]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func gmailSendRaw(ctx context.Context, accessToken string, raw []byte) (messageID string, knownFailure bool, err error) {
+	body, err := json.Marshal(map[string]string{"raw": base64.RawURLEncoding.EncodeToString(raw)})
+	if err != nil {
+		return "", true, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, gmailSendURL, bytes.NewReader(body))
+	if err != nil {
+		return "", true, err
+	}
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := gmailHTTPClient.Do(req)
+	if err != nil {
+		return "", false, fmt.Errorf("Gmail send outcome is unknown: %w", err)
+	}
+	defer resp.Body.Close()
+	reply, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != 408, fmt.Errorf("%w: Gmail refused the message (%d)", ErrInvalid, resp.StatusCode)
+	}
+	var out struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(reply, &out); err != nil || strings.TrimSpace(out.ID) == "" {
+		return "", false, fmt.Errorf("Gmail accepted an incomplete response; outcome is unknown")
+	}
+	return out.ID, false, nil
 }
 
 // baseCVPDF is the uploaded base CV as PDF bytes + attachment name. A

@@ -102,7 +102,7 @@ Job-site status
   sync topcv           read your TopCV application history; update the board
                        (also runs as the "topcv-sync" source in crawl-schedule)
 
-CVs and emails (your AI writes them; braveduck stores them and never sends)
+CVs and emails (your AI writes them; only the board can confirm delivery)
   cv upload <file>            upload your CV (.pdf, .docx, .md, .html): kept for
                               applying, and its text goes into your profile's
                               About me (--replace to overwrite what's there)
@@ -115,7 +115,7 @@ CVs and emails (your AI writes them; braveduck stores them and never sends)
   draft <id> --sent|--reject  after sending it yourself, or to discard it
   gmail connect|status|disconnect
                              connect your own Gmail (OAuth, this computer
-                             only) for preview; braveduck never sends email
+                             only) for individual board confirmations
 
 Apply (you approve and submit each one; braveduck never clicks submit)
   apply <id>                  open the TopCV job in a window with your login;
