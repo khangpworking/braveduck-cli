@@ -2,7 +2,7 @@
 // by itself. For working through a long list of new jobs without losing the
 // thread: no windows open on top, the keys do it all.
 import { useEffect, useReducer, useRef, useState } from 'react'
-import { ArrowUpRight, Check, ChevronRight, PartyPopper, X } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronRight, PartyPopper } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { getJob, type Job, type Status } from '@/lib/api'
@@ -261,7 +261,6 @@ export function QuickReview({ jobs, open, onOpenChange, onMove }: {
                   {t('Later')} <kbd className="opacity-60">→</kbd>
                 </Button>
                 <Button size="xl" variant="outline" onClick={skip}>
-                  <X />
                   {t('Not a fit')} <kbd className="opacity-60">X</kbd>
                 </Button>
               </div>

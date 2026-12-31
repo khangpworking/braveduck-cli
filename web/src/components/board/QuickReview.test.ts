@@ -52,6 +52,14 @@ afterEach(() => {
 })
 
 describe('QuickReview JD tabs', () => {
+  it('Not a fit button shows a single X (the keyboard hint), no leading icon', () => {
+    render([job({})])
+    const btn = [...document.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('Không hợp'))!
+    expect(btn.textContent?.replace(/\s+/g, ' ').trim()).toBe('Không hợp X')
+    expect(btn.querySelector('svg')).toBeNull()
+    expect(btn.querySelector('kbd')?.textContent).toBe('X')
+  })
+
   it('assessment by default without fetching; summary/original fetch detail lazily by job id', async () => {
     const fetchMock = vi.fn(async () => json(job({
       jd_ai_summary: '- Build agents\n- Ship APIs', jd_summary: 'own summary', jd_full: 'FULL JD TEXT',
