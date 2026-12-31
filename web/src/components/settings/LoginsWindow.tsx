@@ -67,7 +67,14 @@ function LoginsBody({ hosted }: { hosted: boolean }) {
       toast.success(t('TopCV: {found} applications — {updated} updated, {moved} moved to Applied, {added} added', { found: n(r.found), updated: n(r.updated), moved: n(r.moved), added: n(r.added) }))
       void qc.invalidateQueries({ queryKey: ['jobs'] })
     },
-    onError: e => toast.error(t('Sync failed: {error}', { error: err(e) })),
+    onError: e => {
+      const message = e instanceof Error ? e.message : String(e)
+      const expired = /your TopCV login has expired|braveduck login topcv/i.test(message)
+      toast.error(
+        t('Sync failed: {error}', { error: err(e) }),
+        expired ? { action: { label: t('Log in again'), onClick: () => connect.mutate('topcv') } } : undefined,
+      )
+    },
     onSettled: done,
   })
   const disconnect = useMutation({
