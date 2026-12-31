@@ -32,3 +32,16 @@ export function reloginToast(
   if (!id) return undefined
   return { action: { label, onClick: () => connect(id) } }
 }
+
+/**
+ * The platform a board source warning may offer relogin for: the source's
+ * last error must confirm that same platform's login expired (e.g.
+ * topcv-sync reporting "your TopCV login has expired"). Ordinary errors,
+ * and expiry errors belonging to another platform, earn no action.
+ */
+export function sourceExpiredPlatform(source: string, lastError?: string): string | null {
+  if (!lastError) return null
+  const id = expiredLoginPlatform(lastError)
+  if (!id) return null
+  return source === id || source.startsWith(id + '-') ? id : null
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { expiredLoginPlatform, reloginToast } from './relogin'
+import { expiredLoginPlatform, reloginToast, sourceExpiredPlatform } from './relogin'
 
 describe('expiredLoginPlatform', () => {
   it.each([
@@ -48,5 +48,20 @@ describe('reloginToast', () => {
     expect(
       reloginToast('log in to TopCV first — braveduck login topcv', false, 'Log in again', vi.fn()),
     ).toBeUndefined()
+  })
+})
+
+describe('sourceExpiredPlatform', () => {
+  it('matches a confirmed expiry for the same source', () => {
+    expect(sourceExpiredPlatform('topcv-sync', 'no such job: your TopCV login has expired — run: braveduck login topcv')).toBe('topcv')
+    expect(sourceExpiredPlatform('vietnamworks', 'your VietnamWorks login has expired')).toBe('vietnamworks')
+  })
+
+  it('no action for ordinary, never-connected or other-platform errors', () => {
+    expect(sourceExpiredPlatform('topcv-sync', 'network unreachable')).toBeNull()
+    expect(sourceExpiredPlatform('topcv-sync', 'log in to TopCV first — braveduck login topcv')).toBeNull()
+    expect(sourceExpiredPlatform('topcv-sync', 'your JobOKO login has expired')).toBeNull()
+    expect(sourceExpiredPlatform('topcv-sync', '')).toBeNull()
+    expect(sourceExpiredPlatform('topcv-sync', undefined)).toBeNull()
   })
 })

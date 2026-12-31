@@ -7,6 +7,8 @@ import { AlertTriangle, RotateCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Q, S, openWindow } from '@/lib/settings'
+import { sourceExpiredPlatform } from '@/lib/relogin'
+import { ReloginButton } from '@/components/ReloginButton'
 import { ago, unhealthyText, type SourceHealth } from '@/lib/schedule'
 import { sourceName } from '@/lib/jobs'
 import { locale } from '@/lib/i18n'
@@ -62,6 +64,9 @@ export function SourceWarnings({ here = false }: { here?: boolean }) {
             <SiteIcon id={s.name} />
             {t(unhealthyText(s), { source: name(s.name), when: s.lastRun ? msg(ago(s.lastRun)) : t('never') })}
           </span>
+          {sourceExpiredPlatform(s.name, s.lastError) && (
+            <ReloginButton platformId={sourceExpiredPlatform(s.name, s.lastError)!} />
+          )}
           {ours(s.name) ? (
             <Button variant="outline" className="h-10" disabled={retry.isPending} onClick={() => retry.mutate(s.name)}>
               <RotateCw />
