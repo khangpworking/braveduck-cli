@@ -6,7 +6,14 @@ workplace on Google Maps". Only the job's own address is sent — never the
 user's home location. Job distances keep using the board's existing
 OpenStreetMap calculation; the embed changes nothing there.
 
-## Turn it on
+## Deployment policy
+
+Keep `BRAVEDUCK_GOOGLE_MAPS_EMBED_KEY` unset. R-WEB03 currently forbids
+sending a referrer. The workplace link works under this policy. Enabling
+the frame requires separate approval of `allow-workplace-map-origin` and
+verification of the restricted key.
+
+## Setup after approval
 
 1. In Google Cloud Console, enable the **Maps Embed API** for a project.
 2. Create an API key and restrict it both ways:

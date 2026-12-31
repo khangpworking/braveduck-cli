@@ -17,11 +17,11 @@ People need to check the original listing and its images, find shortlisted jobs 
 
 ### Modified Capabilities
 
-- `web-board` adds the listing link, Favorites, and a narrow origin policy for map views.
+- `web-board` adds the listing link and Favorites.
 - `company-and-location` adds an optional workplace map.
 - `job-discovery` covers optional Facebook images.
 - `profile-and-documents` defines user-confirmed Gmail delivery and keeps AI actions separate.
 
 ## Impact
 
-The change touches job persistence, the board, import validation, OAuth configuration, email delivery receipts and tests. No new agent permissions. No production data migration until deployment. Google Maps origin disclosure remains a separate proposal.
+The change touches job persistence, the board, import validation, OAuth configuration, email delivery receipts and tests. No new agent permissions. No production data migration until deployment. Google Maps origin disclosure remains a separate proposal in `allow-workplace-map-origin`.

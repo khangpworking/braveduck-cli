@@ -9,7 +9,7 @@
 
 - [x] 2.1 Extend Muse validation, persistence and job details. Test replay, payload bounds and cross-board isolation.
 - [x] 2.2 Test gallery, missing media, dismissal and original link. Document collector compatibility.
-- [ ] 2.3 Verify Google Cloud key restrictions after R-WEB03 approval and account verification. Click-only loading and the encoded fallback passed local checks.
+- [x] 2.3 Check the encoded workplace link and click-only loading. Track the separate origin decision and restricted key checks in `allow-workplace-map-origin`.
 
 ## 3. Reviewed email
 
@@ -20,4 +20,4 @@
 ## 4. Release checks
 
 - [x] 4.1 Regenerate types, build the embedded board and run Go, web, browser and OpenSpec checks.
-- [x] 4.2 Review independent patches and document rollout, configuration and recovery. Keep production unchanged pending approval.
+- [x] 4.2 Review independent patches and document rollout, configuration and recovery.
