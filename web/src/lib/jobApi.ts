@@ -73,8 +73,8 @@ export function splitEmail(text: string): Pick<Draft, 'subject' | 'body'> {
 /** A saved login that isn't expired can apply (R-APL02), as on the server. */
 const usable = (p: Platform) => p.status === 'connected' || p.status === 'unknown'
 
-/** The logged-in job site whose login can apply to this job, if any. */
-export function applySite(j: Job, platforms: Platform[]): Platform | undefined {
+/** The platform owning this job link's host (exact or subdomain), if any. */
+function siteOf(j: Job, platforms: Platform[], ok: (p: Platform) => boolean) {
   let host = ''
   try {
     host = new URL(j.url).hostname.toLowerCase()
@@ -82,8 +82,23 @@ export function applySite(j: Job, platforms: Platform[]): Platform | undefined {
     return undefined
   }
   return platforms.find(
-    p => usable(p) && p.domains.some(d => host === d || host.endsWith('.' + d)),
+    p => ok(p) && p.domains.some(d => host === d || host.endsWith('.' + d)),
   )
+}
+
+/** The logged-in job site whose login can apply to this job, if any. */
+export function applySite(j: Job, platforms: Platform[]): Platform | undefined {
+  return siteOf(j, platforms, usable)
+}
+
+/**
+ * The job site owning this link whose saved login is already expired, if
+ * any. applySite excludes it (R-APL02), so the board offers "Log in again"
+ * beside the normal fallback instead of waiting for an apply error that
+ * can never happen.
+ */
+export function expiredSite(j: Job, platforms: Platform[]): Platform | undefined {
+  return siteOf(j, platforms, p => p.status === 'expired')
 }
 
 /** A mailto: link that mail apps read the same way (spaces as %20, not +). */

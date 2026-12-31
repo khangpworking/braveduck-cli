@@ -14,6 +14,7 @@ import (
 	"github.com/khangpworking/braveduck-cli/internal/core/browser"
 	"github.com/khangpworking/braveduck-cli/internal/core/jobs"
 	"github.com/khangpworking/braveduck-cli/internal/core/platform"
+	"github.com/khangpworking/braveduck-cli/internal/store"
 )
 
 // Assisted apply: the user approves each application by starting it, and
@@ -82,6 +83,9 @@ func (s *Service) PrepareApply(ctx context.Context, id int64) (ApplyPrep, error)
 		return ApplyPrep{}, fmt.Errorf("%w: say first whether you submitted the last apply for this job", ErrInvalid)
 	}
 	if !s.platformConnected(ctx, site.ID) {
+		if ps, err := s.st.GetSession(ctx, site.ID); err == nil && ps.Status == store.SessionExpired {
+			return ApplyPrep{}, fmt.Errorf("%w: your %s login has expired — run: braveduck login %s", ErrInvalid, site.Name, site.ID)
+		}
 		return ApplyPrep{}, fmt.Errorf("%w: log in to %s first — braveduck login %s", ErrInvalid, site.Name, site.ID)
 	}
 	if err := s.checkApplyLimits(ctx); err != nil {

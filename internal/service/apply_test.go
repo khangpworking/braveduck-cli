@@ -158,3 +158,29 @@ func TestReserveApplyIsAtomic(t *testing.T) {
 		t.Fatalf("results %v / %v, want exactly one to pass", a, b)
 	}
 }
+
+// A saved login marked expired says so, for every platform with a browser
+// session, so the board can offer "Log in again"; never-connected keeps the
+// plain log-in-first message.
+func TestPrepareApplyExpiredLogin(t *testing.T) {
+	s, _ := applySvc(t)
+	ctx := context.Background()
+	for _, tc := range []struct{ id, name, url string }{
+		{"topcv", "TopCV", "https://www.topcv.vn/viec-lam/x/2200010.html"},
+		{"vietnamworks", "VietnamWorks", "https://www.vietnamworks.com/x-10-jv"},
+		{"joboko", "JobOKO", "https://vn.joboko.com/x-10"},
+		{"careerlink", "CareerLink", "https://www.careerlink.vn/tim-viec-lam/x/10"},
+	} {
+		s.st.SaveSession(ctx, store.PlatformSession{Platform: tc.id, Enc: []byte{1}, CreatedAt: "x", FPSeed: "1", Status: store.SessionExpired})
+		j, _ := s.AddJob(ctx, NewJob{Title: tc.name + " job", URL: tc.url})
+		_, err := s.PrepareApply(ctx, j.ID)
+		want := "your " + tc.name + " login has expired — run: braveduck login " + tc.id
+		if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), want) {
+			t.Fatalf("%s expired = %v, want %q", tc.id, err, want)
+		}
+		s.st.DeleteSession(ctx, tc.id)
+		if _, err := s.PrepareApply(ctx, j.ID); err == nil || !strings.Contains(err.Error(), "log in to "+tc.name+" first") {
+			t.Fatalf("%s never connected = %v", tc.id, err)
+		}
+	}
+}

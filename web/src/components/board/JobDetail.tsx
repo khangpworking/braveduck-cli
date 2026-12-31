@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowUpRight, Check, ChevronDown, ChevronRight, Copy, Mail, 
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { getJob, getSetup, type Job, type Status } from '@/lib/api'
-import { applySite, draftOf, getMapsConfig, getPlatforms, mailto } from '@/lib/jobApi'
+import { applySite, draftOf, expiredSite, getMapsConfig, getPlatforms, mailto } from '@/lib/jobApi'
 import { mapsEmbedUrl, mapsSearchUrl, workAddress } from '@/lib/maps'
 import { GRADES, STAGES, grade, isOpen, rateButton, km, pay, payUndisclosed, postingImages, postingUrl, reasons, registerUrl, sourceName, stageName, steps, type Step } from '@/lib/jobs'
 import { locale } from '@/lib/i18n'
@@ -34,6 +34,7 @@ import { cn } from '@/lib/utils'
 import { copy } from '@/lib/clipboard'
 import { Deferred, WindowLoading } from '@/components/Deferred'
 import { SiteIcon } from '@/components/SiteIcon'
+import { ReloginButton } from '@/components/ReloginButton'
 import { MoreMenu } from '@/components/job/MoreMenu'
 import { AboutJob, Documents, Notes, OtherRatings } from '@/components/job/Sections'
 import { useJobActions, type JobActions } from '@/components/job/useJobActions'
@@ -496,8 +497,8 @@ function MoveMenu({ job, onMove }: { job: Job; onMove: Move }) {
   )
 }
 
-/** The one main action for the job's stage. */
-function MainAction({ job, a, onMove }: { job: Job; a: JobActions; onMove: Move }) {
+/** The one main action for the job's stage. Exported for rendered tests. */
+export function MainAction({ job, a, onMove }: { job: Job; a: JobActions; onMove: Move }) {
   const { t } = useTranslation()
   // Asking "did you send it?" after the user opened the posting or their
   // mail app; a yes after the mail app also marks the draft sent (R-DOC05).
@@ -567,23 +568,32 @@ function MainAction({ job, a, onMove }: { job: Job; a: JobActions; onMove: Move 
       )
     }
     const d = draftOf(job)
-    if (d && job.draft_status !== 'sent' && job.apply_method !== 'platform') {
-      return (
-        <Button asChild size="xl" className="w-full">
+    const fallback =
+      d && job.draft_status !== 'sent' && job.apply_method !== 'platform' ? (
+        <Button asChild size="xl" className="flex-1">
           <a href={mailto(d)} onClick={() => setAsking('mail')}>
             <Mail />
             {t('Send from my mail app')}
           </a>
         </Button>
+      ) : (
+        <Button asChild size="xl" className="flex-1">
+          <a href={url} target="_blank" rel="noopener noreferrer" onClick={() => setAsking('posting')}>
+            {t('Open the posting to apply')}
+            <ArrowUpRight />
+          </a>
+        </Button>
       )
-    }
+    // The session is already expired, so assisted apply is excluded and no
+    // error toast will ever offer recovery: offer it beside the fallback,
+    // which stays. Clicking only starts the login (R-SES08), never an apply.
+    const expired = expiredSite(job, platforms.data ?? [])
+    if (!expired) return fallback
     return (
-      <Button asChild size="xl" className="w-full">
-        <a href={url} target="_blank" rel="noopener noreferrer" onClick={() => setAsking('posting')}>
-          {t('Open the posting to apply')}
-          <ArrowUpRight />
-        </a>
-      </Button>
+      <div className="flex gap-2">
+        {fallback}
+        <ReloginButton platformId={expired.id} size="xl" />
+      </div>
     )
   }
   const next: Partial<Record<Status, [Status, string]>> = {

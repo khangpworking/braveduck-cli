@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Job } from './api'
-import { applySite, draftOf, mailto, splitEmail, type Platform } from './jobApi'
+import { applySite, draftOf, expiredSite, mailto, splitEmail, type Platform } from './jobApi'
 
 const job = (over: Partial<Job>) => ({ url: '', draft_email: '', ...over }) as Job
 
@@ -30,4 +30,21 @@ test('assisted apply needs a connected site that owns the job link', () => {
   expect(applySite(j, [p('unknown')])?.name).toBe('TopCV')
   expect(applySite(job({ url: 'https://evil-topcv.vn/x' }), [p('connected')])).toBeUndefined()
   expect(applySite(job({ url: 'not a link' }), [p('connected')])).toBeUndefined()
+})
+
+test('an already-expired site is found for recovery without becoming applyable', () => {
+  const sites: [string, string, string][] = [
+    ['topcv', 'TopCV', 'topcv.vn'],
+    ['vietnamworks', 'VietnamWorks', 'vietnamworks.com'],
+    ['joboko', 'JobOKO', 'joboko.com'],
+    ['careerlink', 'CareerLink', 'careerlink.vn'],
+  ]
+  for (const [id, name, domain] of sites) {
+    const p: Platform = { id, name, status: 'expired', domains: [domain], verified: true, builtin: true }
+    expect(expiredSite(job({ url: `https://${domain}/viec/x` }), [p])?.id).toBe(id)
+    expect(expiredSite(job({ url: `https://www.${domain}/viec/x` }), [p])?.id).toBe(id)
+    expect(applySite(job({ url: `https://www.${domain}/viec/x` }), [p])).toBeUndefined()
+    expect(expiredSite(job({ url: `https://evil-${domain}/viec/x` }), [p])).toBeUndefined()
+    expect(expiredSite(job({ url: 'https://example.com/viec/x' }), [p])).toBeUndefined()
+  }
 })

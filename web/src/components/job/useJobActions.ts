@@ -1,13 +1,15 @@
 // Every action on one job, with its toast. Writes go through the API and the
 // board refetches (live updates bring the same change to other tabs).
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { ApiError, jobChanged, type Job, type JobPatch } from '@/lib/api'
 import * as jobApi from '@/lib/jobApi'
 import { N_ } from '@/lib/n'
 import { openWindow } from '@/lib/windows'
+import { Q, S, hostedOf } from '@/lib/settings'
+import { reloginToast } from '@/lib/relogin'
 import type { AskKind } from './AskAI'
 
 export function useJobActions(job: Job) {
@@ -63,6 +65,12 @@ export function useJobActions(job: Job) {
     },
     onError: fail(N_("Couldn't save: {error}")),
   })
+  const hosted = hostedOf(useQuery({ queryKey: Q.setup, queryFn: S.setup }).data)
+  const connect = useMutation({
+    mutationFn: S.connect,
+    onSuccess: () => toast(t('A browser window opened — log in there.')),
+    onError: fail(N_("Couldn't start login: {error}")),
+  })
   const apply = useMutation({
     mutationFn: () => jobApi.startApply(job.id),
     onSuccess: p => {
@@ -70,7 +78,11 @@ export function useJobActions(job: Job) {
       setPrep(p)
       if (p.cover_letter) void navigator.clipboard.writeText(p.cover_letter).catch(() => {})
     },
-    onError: fail(N_("Couldn't open the site: {error}")),
+    onError: (e: Error) =>
+      toast.error(
+        t("Couldn't open the site: {error}", { error: t(e.message) }),
+        reloginToast(e.message, !!hosted && !hosted.owner, t('Log in again'), id => connect.mutate(id)),
+      ),
   })
   const confirm = useMutation({
     mutationFn: (submitted: boolean) => jobApi.confirmApplied(job.id, submitted),
