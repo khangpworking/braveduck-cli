@@ -382,7 +382,19 @@ export interface GroupPost {
    * (ValidatePostingImages); braveduck never fetches them itself.
    */
   images?: string[];
+  /**
+   * ImageText is the scanner's transcription of the post's images
+   * (machine-read). Optional and omitempty: a scanner that doesn't
+   * send it behaves exactly as before, and legacy batch digests stay
+   * byte-identical. The server never fetches the images itself.
+   */
+  image_text?: string;
 }
+/**
+ * MaxImageTextBytes bounds one post's transcribed image text, the same
+ * bound as the caption.
+ */
+export const MaxImageTextBytes = 20_000;
 /**
  * MaxPostingImages caps the pictures kept for one posting.
  */

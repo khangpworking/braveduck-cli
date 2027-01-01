@@ -109,6 +109,9 @@ type musePost struct {
 	Permalink   string    `json:"permalink"`
 	Text        string    `json:"text"`
 	Images      []string  `json:"images,omitempty"`
+	// ImageText is the scanner's transcription of the post's images;
+	// omitempty keeps legacy digests byte-identical.
+	ImageText string `json:"image_text,omitempty"`
 }
 
 // The SDK enforces the embedded contract before this handler runs.
@@ -148,11 +151,19 @@ func validateMuse(b museBatch) error {
 		if i > 0 && p.PublishedAt.After(b.Posts[i-1].PublishedAt) {
 			return errors.New("expected newest posts first")
 		}
-		if strings.TrimSpace(p.Text) == "" || len(p.Text) > 20000 {
-			return fmt.Errorf("post %d requires nonblank text of at most 20000 UTF-8 bytes", i+1)
+		if len(p.Text) > 20000 {
+			return fmt.Errorf("post %d text must be at most 20000 UTF-8 bytes", i+1)
 		}
-		if _, err := service.ValidatePostingImages(p.Images); err != nil {
+		images, err := service.ValidatePostingImages(p.Images)
+		if err != nil {
 			return fmt.Errorf("post %d: %w", i+1, err)
+		}
+		imageText, err := service.ValidateImageText(p.ImageText, images)
+		if err != nil {
+			return fmt.Errorf("post %d: %w", i+1, err)
+		}
+		if strings.TrimSpace(p.Text) == "" && imageText == "" {
+			return fmt.Errorf("post %d requires nonblank text, or images with transcribed image_text", i+1)
 		}
 		// The schema constrains the host and entire path. Bind its group segment
 		// to the envelope as well, including during validation-only requests.
@@ -197,7 +208,7 @@ func museHandler(svc *service.Service, config bool) http.Handler {
 		}
 		posts := make([]service.GroupPost, 0, len(b.Posts))
 		for _, p := range b.Posts {
-			posts = append(posts, service.GroupPost{URL: p.Permalink, Text: p.Text, Images: p.Images})
+			posts = append(posts, service.GroupPost{URL: p.Permalink, Text: p.Text, Images: p.Images, ImageText: p.ImageText})
 		}
 		receipt, err := svc.DeliverMuseScan(ctx, service.MuseDelivery{
 			Group: b.GroupID, WindowFrom: b.Window.From, WindowTo: b.Window.To,

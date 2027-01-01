@@ -98,6 +98,18 @@ describe('QuickReview JD tabs', () => {
     expect(panel().textContent).toContain('Original words only')
   })
 
+  it('image-only job shows labelled machine-read text on summary and original tabs', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(job({
+      jd_full: '', image_text: 'Tuyển AI Automation Engineer\nĐà Nẵng',
+    }))))
+    render([job({})])
+    await click(tabs()[1])
+    expect(panel().textContent).toContain('Đà Nẵng')
+    await click(tabs()[2])
+    expect(panel().textContent).toContain('Chữ đọc từ ảnh (máy đọc)')
+    expect(panel().textContent).toContain('Tuyển AI Automation Engineer')
+  })
+
   it('empty detail shows the empty message on both JD tabs', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json(job({}))))
     render([job({})])

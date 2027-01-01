@@ -54,7 +54,7 @@
           },
           "text": {
             "type": "string",
-            "pattern": "\\S"
+            "description": "The post caption, verbatim. May be empty only when images and image_text carry the post."
           },
           "images": {
             "type": "array",
@@ -65,6 +65,11 @@
               "maxLength": 2048,
               "pattern": "^https://[a-z0-9.-]+\\.fbcdn\\.net/\\S+$"
             }
+          },
+          "image_text": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "Optional: text transcribed from the post's images by the scanner's vision model, verbatim with accents and line breaks preserved; never translate, summarise or invent contact details. At most 20000 UTF-8 bytes, only with images. Omit when transcription is unavailable or failed; the post still imports. BraveDuck treats it as untrusted post text and never fetches the images."
           }
         },
         "required": [

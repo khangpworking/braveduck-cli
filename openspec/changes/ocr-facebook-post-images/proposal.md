@@ -22,12 +22,9 @@ the original images preserved.
   stored and viewable exactly as today.
 - A post whose caption is empty but which carries images and transcribed
   text becomes submittable; today it is rejected for blank text.
-- No OCR provider is approved yet. This change asks the owner to choose
-  where transcription happens (see design.md): scanner-side vision model,
-  scanner-side local Tesseract (Vietnamese data), server-side local
-  Tesseract, or an external vision API. Implementation starts only after
-  that choice; nothing is sent to any new external service by this
-  proposal.
+- Owner decision (2027-01-01): option 1, scanner-side vision model
+  through the existing Muse scanner. No new BraveDuck-side provider or
+  API key; nothing is sent to any new external service by BraveDuck.
 
 ## Capabilities
 

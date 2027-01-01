@@ -43,7 +43,7 @@ function JDSummary({ job, detail }: { job: Job; detail: Job | undefined }) {
   }
   const summary = detail?.jd_summary || job.jd_summary
   if (summary) return <p className="text-body whitespace-pre-line break-words">{summary}</p>
-  const full = detail?.jd_full ?? ''
+  const full = [detail?.jd_full, detail?.image_text].filter(Boolean).join('\n')
   if (full) {
     return (
       <div className="space-y-1">
@@ -229,8 +229,18 @@ export function QuickReview({ jobs, open, onOpenChange, onMove }: {
                   </div>
                 ) : tab === 'summary' ? (
                   <JDSummary job={job} detail={detail.data} />
-                ) : detail.data?.jd_full ? (
-                  <p className="text-body whitespace-pre-wrap break-words">{detail.data.jd_full}</p>
+                ) : detail.data?.jd_full || detail.data?.image_text ? (
+                  <div className="space-y-3">
+                    {detail.data.jd_full && (
+                      <p className="text-body whitespace-pre-wrap break-words">{detail.data.jd_full}</p>
+                    )}
+                    {detail.data.image_text && (
+                      <div className="space-y-1">
+                        <p className="text-sm font-medium text-muted-foreground">{t('Text from images (machine-read)')}</p>
+                        <p className="text-body whitespace-pre-wrap break-words">{detail.data.image_text}</p>
+                      </div>
+                    )}
+                  </div>
                 ) : (
                   <p className="text-muted-foreground">{t('No description saved for this job.')}</p>
                 )}

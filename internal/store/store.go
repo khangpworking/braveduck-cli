@@ -190,6 +190,10 @@ var migrations = []string{
 	 );
 	 CREATE UNIQUE INDEX idx_gmail_pending ON gmail_sends(job_id) WHERE status = 'sending';
 	 CREATE UNIQUE INDEX idx_gmail_content ON gmail_sends(job_id, content_hash) WHERE status = 'sent';`,
+	// 22: text transcribed from a Facebook post's images by the scanner
+	// (machine-read). On the job row like images, so boards never see
+	// each other's transcribed text.
+	`ALTER TABLE jobs ADD COLUMN image_text TEXT NOT NULL DEFAULT '';`,
 }
 
 // Open opens (creating if needed) the database at path and migrates it to the
@@ -278,7 +282,7 @@ const selectCols = `
   COALESCE(topcv_status,''), COALESCE(vnw_status,''),
   COALESCE(company_active_date,''), company_distance_km, COALESCE(company_geo_status,''),
   COALESCE(company_masothue_url,''), COALESCE(company_masothue_name,''),
-  COALESCE(company_tax_code,''), COALESCE(company_reg_status,''), COALESCE(images,'[]')`
+  COALESCE(company_tax_code,''), COALESCE(company_reg_status,''), COALESCE(images,'[]'), COALESCE(image_text,'')`
 
 func scanJob(sc interface{ Scan(...any) error }) (jobs.Job, error) {
 	var j jobs.Job
@@ -301,7 +305,7 @@ func scanJob(sc interface{ Scan(...any) error }) (jobs.Job, error) {
 		&j.TopcvStatus, &j.VnwStatus,
 		&j.CompanyActiveDate, &dist, &j.CompanyGeoStatus,
 		&j.CompanyInfoURL, &j.CompanyLegalName,
-		&j.CompanyTaxCode, &j.CompanyRegStatus, &images,
+		&j.CompanyTaxCode, &j.CompanyRegStatus, &images, &j.ImageText,
 	)
 	if err != nil {
 		return jobs.Job{}, err
@@ -333,7 +337,7 @@ var writeCols = []string{
 	"topcv_status", "vnw_status",
 	"company_active_date", "company_distance_km", "company_geo_status",
 	"company_masothue_url", "company_masothue_name",
-	"company_tax_code", "company_reg_status", "images",
+	"company_tax_code", "company_reg_status", "images", "image_text",
 }
 
 func writeArgs(j jobs.Job) []any {
@@ -355,7 +359,7 @@ func writeArgs(j jobs.Job) []any {
 		j.TopcvStatus, j.VnwStatus,
 		j.CompanyActiveDate, nf(j.CompanyDistanceKM, j.HasDistance), j.CompanyGeoStatus,
 		j.CompanyInfoURL, j.CompanyLegalName,
-		j.CompanyTaxCode, j.CompanyRegStatus, imagesJSON(j.Images),
+		j.CompanyTaxCode, j.CompanyRegStatus, imagesJSON(j.Images), j.ImageText,
 	}
 }
 

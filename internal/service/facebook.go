@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/khangpworking/braveduck-cli/internal/core/jobs"
 	"github.com/khangpworking/braveduck-cli/internal/core/keyword"
@@ -56,6 +57,33 @@ type GroupPost struct {
 	// public-group posts reach here, and only fbcdn URLs are accepted
 	// (ValidatePostingImages); braveduck never fetches them itself.
 	Images []string `json:"images,omitempty"`
+	// ImageText is the scanner's transcription of the post's images
+	// (machine-read). Optional and omitempty: a scanner that doesn't
+	// send it behaves exactly as before, and legacy batch digests stay
+	// byte-identical. The server never fetches the images itself.
+	ImageText string `json:"image_text,omitempty"`
+}
+
+// MaxImageTextBytes bounds one post's transcribed image text, the same
+// bound as the caption.
+const MaxImageTextBytes = 20_000
+
+// ValidateImageText checks scanner-transcribed image text: bounded,
+// valid UTF-8, and only alongside the images it came from. It returns
+// the text with outer whitespace trimmed; accents and line breaks are
+// preserved exactly.
+func ValidateImageText(imageText string, images []string) (string, error) {
+	text := strings.TrimSpace(imageText)
+	if text == "" {
+		return "", nil
+	}
+	if len(images) == 0 {
+		return "", fmt.Errorf("image_text requires images")
+	}
+	if len(text) > MaxImageTextBytes || !utf8.ValidString(text) {
+		return "", fmt.Errorf("image_text must be at most %d UTF-8 bytes", MaxImageTextBytes)
+	}
+	return text, nil
 }
 
 // MaxPostingImages caps the pictures kept for one posting.
@@ -304,13 +332,23 @@ func facebookTerms(sets keyword.Sets) []string {
 func facebookJob(g FBGroup, sets keyword.Sets, terms []string, p GroupPost) (jobs.Job, string) {
 	src, link, ok := scrape.SupportedLink(p.URL)
 	text := strings.TrimSpace(p.Text)
-	if !ok || src.ID != "facebook" || text == "" {
+	images, err := ValidatePostingImages(p.Images)
+	if err != nil {
+		return jobs.Job{}, "invalid_post"
+	}
+	imageText, err := ValidateImageText(p.ImageText, images)
+	if err != nil {
+		return jobs.Job{}, "invalid_post"
+	}
+	// An image-only post (empty caption) is submittable when its images
+	// carry transcribed text; OCR absence behaves exactly as before.
+	if !ok || src.ID != "facebook" || (text == "" && imageText == "") {
 		return jobs.Job{}, "invalid_post"
 	}
 	if len(text) > maxPostChars {
 		text = text[:maxPostChars]
 	}
-	hay := searchFold(text)
+	hay := searchFold(text + "\n" + imageText)
 	matched := false
 	for _, t := range terms {
 		if strings.Contains(hay, t) {
@@ -322,18 +360,29 @@ func facebookJob(g FBGroup, sets keyword.Sets, terms []string, p GroupPost) (job
 		return jobs.Job{}, "no_search_match"
 	}
 	jp := scrape.ParsePost(text)
-	decision := keyword.Filter(keyword.Job{Title: jp.Title, Description: text, Company: jp.Company}, sets)
+	if jp.Title == "" && imageText != "" {
+		// Title/company parsing prefers the caption; an image-only post
+		// parses them from the transcribed text instead.
+		fromImages := scrape.ParsePost(imageText)
+		jp.Title = fromImages.Title
+		if jp.Company == "" {
+			jp.Company = fromImages.Company
+		}
+		if jp.Location == "" {
+			jp.Location = fromImages.Location
+		}
+		if jp.Salary == "" {
+			jp.Salary = fromImages.Salary
+		}
+	}
+	decision := keyword.Filter(keyword.Job{Title: jp.Title, Description: text + "\n" + imageText, Company: jp.Company}, sets)
 	if !decision.Keep {
 		return jobs.Job{}, decision.List
-	}
-	images, err := ValidatePostingImages(p.Images)
-	if err != nil {
-		return jobs.Job{}, "invalid_post"
 	}
 	j := jobs.Job{
 		Title: nonEmpty(jp.Title, "Facebook post"), Company: jp.Company, Location: jp.Location,
 		Salary: jp.Salary, URL: link, FullJD: text, DiscoverySource: "facebook",
-		Notes: "From the Facebook group " + nonEmpty(g.Name, g.URL), Images: images,
+		Notes: "From the Facebook group " + nonEmpty(g.Name, g.URL), Images: images, ImageText: imageText,
 	}
 	return j, ""
 }

@@ -42,9 +42,20 @@ HTTPS picture URLs from the same public listing in display order. Accept
 only subdomains of fbcdn.net with no credentials and at most 2,048 bytes
 per URL. Omit avatars, reactions, unrelated images and unavailable URLs.
 Omit the field on old servers. Preserve URLs exactly on pending retries,
-even after expiry. Images do not replace required post text or change the
-filters. Existing duplicate jobs keep their original data. The viewer
-falls back to the original post when signed image links expire.
+even after expiry. Existing duplicate jobs keep their original data. The
+viewer falls back to the original post when signed image links expire.
+
+When the active tool schema advertises `posts[].image_text`, transcribe
+every included image with the scanner's vision model and submit the text
+verbatim (≤ 20,000 UTF-8 bytes, only alongside `images`): preserve
+Vietnamese/English accents and line breaks, never translate, summarise
+or invent contact details, and mark nothing you could not read. Omit
+`image_text` when transcription is unavailable or fails — the post still
+imports as before. A post whose caption is empty may be submitted with
+`text: ""` only when `images` and nonblank `image_text` carry it.
+Transcribed text joins BraveDuck's eligibility/search matching and is
+shown as a labelled machine-read section; the server never fetches the
+images. Preserve `image_text` exactly on pending retries.
 
 `scan_stats` is optional; old payloads without it hash to their original
 digest and replay their original receipt.

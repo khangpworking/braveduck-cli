@@ -244,7 +244,7 @@ func (s *server) listJobs(w http.ResponseWriter, r *http.Request) {
 	})
 	if err == nil && r.URL.Query().Get("view") == "list" {
 		for i := range list {
-			list[i].FullJD, list[i].AISummary, list[i].DraftEmail = "", "", ""
+			list[i].FullJD, list[i].AISummary, list[i].DraftEmail, list[i].ImageText = "", "", "", ""
 			list[i].Images = nil
 		}
 	}
@@ -343,7 +343,7 @@ func (s *server) listFavorites(w http.ResponseWriter, r *http.Request) {
 	list, total, err := s.svc.Favorites(r.Context(), r.URL.Query().Get("q"))
 	if err == nil && r.URL.Query().Get("view") == "list" {
 		for i := range list {
-			list[i].FullJD, list[i].AISummary, list[i].DraftEmail = "", "", ""
+			list[i].FullJD, list[i].AISummary, list[i].DraftEmail, list[i].ImageText = "", "", "", ""
 			list[i].Images = nil
 		}
 	}

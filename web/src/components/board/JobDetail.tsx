@@ -645,7 +645,7 @@ type DetailProps = {
 function WithText(p: DetailProps) {
   const full = useQuery({ queryKey: ['job', p.job.id], queryFn: () => getJob(p.job.id) }).data
   const job = full
-    ? { ...p.job, jd_full: full.jd_full, jd_ai_summary: full.jd_ai_summary, draft_email: full.draft_email, images: full.images }
+    ? { ...p.job, jd_full: full.jd_full, jd_ai_summary: full.jd_ai_summary, draft_email: full.draft_email, images: full.images, image_text: full.image_text }
     : p.job
   return <Detail {...p} job={job} />
 }

@@ -88,7 +88,7 @@ func (s *Service) classifyLead(ctx context.Context, j jobs.Job) (LeadVerdict, er
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	text := strings.TrimSpace(j.Title + "\n\n" + j.FullJD)
+	text := strings.TrimSpace(j.Title + "\n\n" + jobJDText(j))
 	if len(text) > maxJD {
 		text = text[:maxJD]
 	}
