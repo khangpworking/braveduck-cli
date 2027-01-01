@@ -61,6 +61,10 @@ Outside text fields and without Ctrl, Alt or Cmd, `/` SHALL focus search, `n` op
 - **WHEN** the user types "n" in the search box
 - **THEN** the letter goes into the search box and Add job does not open
 
+#### Scenario: Quick Review JD tabs
+- **WHEN** the user reviews new jobs one by one and opens the summary or original JD tab
+- **THEN** the summary shows the saved AI summary bullets, else the saved summary, else a labelled excerpt of the full text with any machine-read image text labelled as such, and the original tab shows the full JD, without new AI calls or stale content from the previous job
+
 ### Requirement: R-WEB09 Great-match notifications
 Desktop notifications for great matches SHALL be opt-in per browser. While the board is open, a job newly rated A or B and not yet applied to SHALL show a notification that opens its job; at most 3 notify at once, followed by one "N more" notification. Jobs already rated when notifications are switched on MUST NOT notify.
 
@@ -89,3 +93,7 @@ The board SHALL show a valid original posting link beside the job title on phone
 #### Scenario: Unsafe or absent link
 - **WHEN** the URL is missing or fails the posting URL policy
 - **THEN** the header has no active link to that URL
+
+#### Scenario: Header-only original link
+- **WHEN** a job detail shows source, date and status metadata below the title
+- **THEN** the metadata carries no second posting link, the title link stays the one original-posting link, applying remains a distinct action, and a broken image still falls back to that link

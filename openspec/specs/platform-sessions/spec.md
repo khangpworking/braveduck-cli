@@ -61,6 +61,14 @@ Re-checking a saved login SHALL load a page of the site with the session and rec
 - **WHEN** `braveduck platforms check topcv` finds the account page bouncing to the login page
 - **THEN** the TopCV session is marked expired
 
+#### Scenario: Definite expiry offers relogin on every platform
+- **WHEN** a sync, apply or source-warning error confirms a saved TopCV, VietnamWorks, JobOKO or CareerLink login has expired
+- **THEN** the board offers "Log in again" beside the error or the normal fallback, starting the existing login flow only on click and never applying automatically
+
+#### Scenario: No relogin suggestion without definite expiry
+- **WHEN** the error is never-connected, network, upstream, timeout or unknown, or the board is hosted for a non-owner
+- **THEN** no relogin action is offered and only the error is reported
+
 ### Requirement: R-SES07 Logout really deletes
 Logging out of a site SHALL delete its saved session; `braveduck logout --all` SHALL delete every saved session.
 
