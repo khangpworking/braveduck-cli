@@ -149,8 +149,22 @@ type RatingBrief struct {
 // maxJD caps the description per job so a big queue stays a sane prompt.
 const maxJD = 6000
 
-func toRatingJob(j jobs.Job) RatingJob {
+// jobJDText is the JD a rater/summary reads: the caption plus the
+// labelled machine-read image text, so image-only posts are rated on
+// their real content with provenance intact.
+func jobJDText(j jobs.Job) string {
 	jd := j.FullJD
+	if j.ImageText != "" {
+		if jd != "" {
+			jd += "\n\n"
+		}
+		jd += "Text from images (machine-read):\n" + j.ImageText
+	}
+	return jd
+}
+
+func toRatingJob(j jobs.Job) RatingJob {
+	jd := jobJDText(j)
 	if jd == "" {
 		jd = j.Summary
 	}

@@ -174,3 +174,36 @@ func TestCrawlMessage(t *testing.T) {
 		}
 	}
 }
+
+// Board search (?q=) is server-side so a word that only exists in the
+// transcribed image text finds the job, accent-insensitively, while the
+// light list row still omits image_text itself.
+func TestListSearchFindsImageTextOnly(t *testing.T) {
+	ts, st := newTestServer(t)
+	ctx := context.Background()
+	if _, err := st.Add(ctx, jobs.Job{Title: "Facebook post", Company: "Duck Co", Status: "saved",
+		ImageText: "Tuyển Kỹ sư tự động hoá tại Đà Nẵng"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Add(ctx, jobs.Job{Title: "Accountant", Company: "Hoa Sen", Status: "saved"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var found []jobs.Job
+	getJSON(t, ts.URL+"/api/jobs?view=list&q=ky+su+da+nang", &found)
+	if len(found) != 1 || found[0].Title != "Facebook post" {
+		t.Fatalf("OCR-only search = %+v", found)
+	}
+	if found[0].ImageText != "" {
+		t.Fatalf("light row leaked image_text: %q", found[0].ImageText)
+	}
+	var none []jobs.Job
+	getJSON(t, ts.URL+"/api/jobs?view=list&q=khong+co+tu+nay", &none)
+	if len(none) != 0 {
+		t.Fatalf("no-match search returned %d", len(none))
+	}
+	var all []jobs.Job
+	getJSON(t, ts.URL+"/api/jobs?view=list&q=", &all)
+	if len(all) != 2 {
+		t.Fatalf("blank q returned %d, want all", len(all))
+	}
+}

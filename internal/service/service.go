@@ -298,8 +298,8 @@ func (s *Service) prepareJob(ctx context.Context, j jobs.Job, leadCheck bool) jo
 		j.DiscoverySource = scrape.SourceFor(j.URL)
 	}
 	// Read the contact email / email-vs-platform method straight off the JD.
-	if j.FullJD != "" {
-		cls := apply.ClassifyApply(j.FullJD)
+	if jd := jobJDText(j); jd != "" {
+		cls := apply.ClassifyApply(jd)
 		j.ApplyMethod = string(cls.Method)
 		if j.ContactEmail == "" {
 			j.ContactEmail = cls.ContactEmail
@@ -659,7 +659,7 @@ func (s *Service) logEvent(ctx context.Context, typ, message string) {
 // matchesAll: every search word appears in the job's title, company,
 // location, skills, salary, notes or source — the board's search box rule.
 func matchesAll(j jobs.Job, words []string) bool {
-	hay := searchFold(strings.Join([]string{j.Title, j.Company, j.Location, j.Skills, j.Salary, j.Notes, j.DiscoverySource}, " "))
+	hay := searchFold(strings.Join([]string{j.Title, j.Company, j.Location, j.Skills, j.Salary, j.Notes, j.DiscoverySource, j.ImageText}, " "))
 	for _, w := range words {
 		if !strings.Contains(hay, w) {
 			return false

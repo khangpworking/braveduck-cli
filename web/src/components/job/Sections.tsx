@@ -425,7 +425,8 @@ export function AboutJob({ job }: { job: Job }) {
   const { t } = useTranslation()
   const points = job.jd_ai_summary.split('\n').map(s => s.replace(/^\s*[-•*]\s*/, '').trim()).filter(Boolean)
   const skills = job.skills.split(',').map(s => s.trim()).filter(Boolean)
-  if (!points.length && !job.jd_summary && !skills.length) return null
+  const imageText = job.image_text?.trim()
+  if (!points.length && !job.jd_summary && !skills.length && !imageText) return null
   return (
     <Section title={t('About the job')}>
       {points.length ? (
@@ -436,6 +437,12 @@ export function AboutJob({ job }: { job: Job }) {
         </ul>
       ) : (
         <p className="text-body whitespace-pre-line">{job.jd_summary}</p>
+      )}
+      {imageText && (
+        <div className="space-y-1">
+          <h4 className="text-sm font-semibold text-muted-foreground">{t('Text from images (machine-read)')}</h4>
+          <p className="text-body whitespace-pre-wrap break-words">{imageText}</p>
+        </div>
       )}
       {skills.length > 0 && (
         <div className="flex flex-wrap gap-1.5">

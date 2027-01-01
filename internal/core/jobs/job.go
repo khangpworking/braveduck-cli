@@ -48,6 +48,11 @@ type Job struct {
 	// Validated against the fbcdn allowlist before they are stored.
 	Images []string `json:"images,omitempty"`
 
+	// ImageText is text transcribed from the posting's images by the
+	// scanner (machine-read, untrusted like the caption). Stored apart
+	// from FullJD so its provenance is never hidden.
+	ImageText string `json:"image_text,omitempty"`
+
 	// Scoring (top-level, mirrors the winning A/B model's row).
 	Score          float64                `json:"score"`
 	HasScore       bool                   `json:"-"` // distinguishes score 0 from "not scored"

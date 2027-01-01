@@ -63,3 +63,55 @@ func TestMuseImagesOptionalAndAllowlisted(t *testing.T) {
 		}
 	}
 }
+
+// image_text is optional and omitempty (legacy digests unchanged), an
+// empty caption is valid only with images + transcription, and oversized
+// or orphaned transcription rejects the batch before any write.
+func TestMuseImageTextContract(t *testing.T) {
+	b := museReviewBatch(t)
+	raw, err := json.Marshal(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), `"image_text"`) {
+		t.Fatal("legacy batch marshals an image_text key; digest would change")
+	}
+	img := []string{"https://scontent.fhan2-5.fna.fbcdn.net/v/t39/1_n.jpg?oh=x"}
+
+	// Image-only post: empty caption, images and transcription.
+	b.Posts[0].Text = ""
+	b.Posts[0].Images = img
+	b.Posts[0].ImageText = "Tuyển AI Automation Engineer\nĐà Nẵng"
+	if err := validateMuse(b); err != nil {
+		t.Fatalf("image-only post rejected: %v", err)
+	}
+	// Empty caption without transcription still rejects.
+	b.Posts[0].ImageText = ""
+	if err := validateMuse(b); err == nil {
+		t.Fatal("empty caption without image_text accepted")
+	}
+	// Oversized transcription rejects the whole batch.
+	b.Posts[0].Text = "caption"
+	b.Posts[0].ImageText = strings.Repeat("a", 20001)
+	if err := validateMuse(b); err == nil {
+		t.Fatal("oversized image_text accepted")
+	}
+	// Transcription without images rejects.
+	b.Posts[0].Images = nil
+	b.Posts[0].ImageText = "chữ trong ảnh"
+	if err := validateMuse(b); err == nil {
+		t.Fatal("orphan image_text accepted")
+	}
+	// OCR absence never blocks: caption + images, no image_text.
+	b.Posts[0].Images = img
+	b.Posts[0].ImageText = ""
+	if err := validateMuse(b); err != nil {
+		t.Fatalf("images without OCR rejected: %v", err)
+	}
+	// Both schemas declare image_text optional.
+	for name, schema := range map[string]json.RawMessage{"legacy": museSchema, "groups": museGroupsSchema} {
+		if !strings.Contains(string(schema), `"image_text"`) {
+			t.Errorf("%s schema has no image_text property", name)
+		}
+	}
+}

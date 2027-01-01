@@ -67,9 +67,12 @@ export async function api<T>(
 /**
  * The jobs for the list: without the posting's full text, its AI summary and
  * the email draft, which only a job's own page shows (getJob). The list
- * refetches on every change, and that text is most of the payload.
+ * refetches on every change, and that text is most of the payload. A query
+ * searches server-side, so words that only exist in a posting's transcribed
+ * image text are findable without shipping that text in the list.
  */
-export const getJobs = () => api<Job[]>('GET', '/jobs?view=list')
+export const getJobs = (query = '') =>
+  api<Job[]>('GET', query.trim() ? `/jobs?view=list&q=${encodeURIComponent(query.trim())}` : '/jobs?view=list')
 /** Every job with all its text (for counting words in postings). */
 export const getJobsFull = () => api<Job[]>('GET', '/jobs')
 /** One job with everything. */

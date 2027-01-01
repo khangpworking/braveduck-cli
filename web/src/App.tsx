@@ -35,12 +35,25 @@ export default function App() {
   const { t } = useTranslation()
   const phone = usePhone()
   const qc = useQueryClient()
-  const jobsQ = useQuery({ queryKey: ['jobs'], queryFn: getJobs })
+  const jobsQ = useQuery({ queryKey: ['jobs'], queryFn: () => getJobs() })
   const todayQ = useQuery({ queryKey: ['today'], queryFn: getToday })
   const [view, setView] = useState<View>('saved')
   const [sort, setSort] = useSort(view)
   const [cur, setCur] = useState<number | null>(null)
   const [query, setQuery] = useState('')
+  // Search runs server-side (?q=) so OCR-only words match while list rows
+  // stay light; debounce so each keystroke is not a request. The unfiltered
+  // list above still drives stage counts, Favorites count and Today.
+  const [debouncedQuery, setDebouncedQuery] = useState('')
+  useEffect(() => {
+    const id = setTimeout(() => setDebouncedQuery(query.trim()), 250)
+    return () => clearTimeout(id)
+  }, [query])
+  const searchQ = useQuery({
+    queryKey: ['jobs', 'search', debouncedQuery],
+    queryFn: () => getJobs(debouncedQuery),
+    enabled: debouncedQuery !== '',
+  })
   const [reviewing, setReviewing] = useState(false)
   const [adding, setAdding] = useState(false)
   const [settings, setSettings] = useState(false)
@@ -76,9 +89,15 @@ export default function App() {
   const today = useMemo(() => todayEntries(todayQ.data ?? [], jobs), [todayQ.data, jobs])
   const rows = useMemo(() => {
     if (view === 'today') return today.map(e => e.job)
-    if (view === 'favorites') return sortJobs(jobs.filter(j => j.favorite && matches(j, query)), sort)
-    return sortJobs(jobs.filter(j => j.status === view && matches(j, query)), sort)
-  }, [jobs, view, today, query, sort])
+    // Server results already applied the search rule (image text included);
+    // only the stage/favorite cut is local. Until they land (or on error),
+    // fall back to the client rule over the light list.
+    const searched = debouncedQuery !== '' ? searchQ.data : undefined
+    const source = searched ?? jobs
+    const pass = (j: Job) => (searched ? true : matches(j, debouncedQuery))
+    if (view === 'favorites') return sortJobs(source.filter(j => j.favorite && pass(j)), sort)
+    return sortJobs(source.filter(j => j.status === view && pass(j)), sort)
+  }, [jobs, view, today, debouncedQuery, searchQ.data, sort])
   const current = selectedJob(rows, cur, phone)
   const count = (s: Status) => jobs.filter(j => j.status === s).length
 
@@ -149,6 +168,7 @@ export default function App() {
         onChange={e => setQuery(e.target.value)}
         placeholder={t('Search jobs')}
         aria-label={t('Search jobs')}
+        aria-busy={searchQ.isFetching}
         className="pl-9"
       />
     </label>

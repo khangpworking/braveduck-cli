@@ -117,6 +117,12 @@ export interface Job {
    */
   images?: string[];
   /**
+   * ImageText is text transcribed from the posting's images by the
+   * scanner (machine-read, untrusted like the caption). Stored apart
+   * from FullJD so its provenance is never hidden.
+   */
+  image_text?: string;
+  /**
    * Scoring (top-level, mirrors the winning A/B model's row).
    */
   score: number /* float64 */;

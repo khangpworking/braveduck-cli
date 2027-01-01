@@ -98,6 +98,51 @@ describe('QuickReview JD tabs', () => {
     expect(panel().textContent).toContain('Original words only')
   })
 
+  it('image-only job shows labelled machine-read text on summary and original tabs', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(job({
+      jd_full: '', image_text: 'Tuyển AI Automation Engineer\nĐà Nẵng',
+    }))))
+    render([job({})])
+    await click(tabs()[1])
+    expect(panel().textContent).toContain('Trích đoạn từ tin gốc')
+    expect(panel().textContent).toContain('Chữ đọc từ ảnh (máy đọc)')
+    expect(panel().textContent).toContain('Đà Nẵng')
+    await click(tabs()[2])
+    expect(panel().textContent).toContain('Chữ đọc từ ảnh (máy đọc)')
+    expect(panel().textContent).toContain('Tuyển AI Automation Engineer')
+  })
+
+  it('mixed caption + OCR excerpt labels only the image-derived part', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(job({
+      jd_full: 'Caption words from the post',
+      image_text: 'Poster words: lương 20 triệu',
+      images: ['https://scontent.fna.fbcdn.net/x.jpg'],
+    }))))
+    render([job({})])
+    await click(tabs()[1])
+    const text = panel().textContent ?? ''
+    expect(text).toContain('Caption words from the post')
+    expect(text).toContain('Chữ đọc từ ảnh (máy đọc)')
+    expect(text).toContain('Poster words')
+    expect(text.indexOf('Caption words')).toBeLessThan(text.indexOf('Chữ đọc từ ảnh'))
+    expect(text.indexOf('Chữ đọc từ ảnh')).toBeLessThan(text.indexOf('Poster words'))
+  })
+
+  it('text-only and failed-OCR excerpts carry no machine-read label', async () => {
+    // Failed OCR: images present, no transcription; caption excerpt only.
+    vi.stubGlobal('fetch', vi.fn(async () => json(job({
+      jd_full: 'Caption only, OCR failed',
+      images: ['https://scontent.fna.fbcdn.net/x.jpg'],
+    }))))
+    render([job({})])
+    await click(tabs()[1])
+    expect(panel().textContent).toContain('Caption only, OCR failed')
+    expect(panel().textContent).not.toContain('Chữ đọc từ ảnh')
+    await click(tabs()[2])
+    expect(panel().textContent).toContain('Caption only, OCR failed')
+    expect(panel().textContent).not.toContain('Chữ đọc từ ảnh')
+  })
+
   it('empty detail shows the empty message on both JD tabs', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json(job({}))))
     render([job({})])

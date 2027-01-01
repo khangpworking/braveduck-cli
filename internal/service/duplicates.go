@@ -70,7 +70,7 @@ func dupKeys(j jobs.Job) []string {
 	if t, c := fold(j.Title), fold(j.Company); t != "" && c != "" {
 		keys = append(keys, "title\x00"+t+"\x00"+c)
 	}
-	if t := fold(postText(j.FullJD)); len(t) >= minDupText {
+	if t := fold(postText(j.FullJD + "\n" + j.ImageText)); len(t) >= minDupText {
 		keys = append(keys, "text\x00"+t)
 	}
 	return keys

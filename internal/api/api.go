@@ -235,16 +235,20 @@ type server struct {
 
 // listJobs answers GET /api/jobs. With ?view=list it leaves out what only
 // a job's own page shows (the posting's full text, its AI summary, the email
-// draft): the board's list refetches on every change, and that text is most
-// of the payload. GET /api/jobs/{id} has everything.
+// draft, the transcribed image text): the board's list refetches on every
+// change, and that text is most of the payload. ?q= searches server-side
+// (accent-insensitive, image text included) so OCR-only words are findable
+// without shipping image_text in every list row. GET /api/jobs/{id} has
+// everything.
 func (s *server) listJobs(w http.ResponseWriter, r *http.Request) {
 	list, err := s.svc.ListJobs(r.Context(), service.ListFilter{
 		Status: r.URL.Query().Get("status"),
 		Source: r.URL.Query().Get("source"),
+		Query:  r.URL.Query().Get("q"),
 	})
 	if err == nil && r.URL.Query().Get("view") == "list" {
 		for i := range list {
-			list[i].FullJD, list[i].AISummary, list[i].DraftEmail = "", "", ""
+			list[i].FullJD, list[i].AISummary, list[i].DraftEmail, list[i].ImageText = "", "", "", ""
 			list[i].Images = nil
 		}
 	}
@@ -343,7 +347,7 @@ func (s *server) listFavorites(w http.ResponseWriter, r *http.Request) {
 	list, total, err := s.svc.Favorites(r.Context(), r.URL.Query().Get("q"))
 	if err == nil && r.URL.Query().Get("view") == "list" {
 		for i := range list {
-			list[i].FullJD, list[i].AISummary, list[i].DraftEmail = "", "", ""
+			list[i].FullJD, list[i].AISummary, list[i].DraftEmail, list[i].ImageText = "", "", "", ""
 			list[i].Images = nil
 		}
 	}

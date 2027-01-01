@@ -193,7 +193,18 @@ func (s *Service) DeliverMuseScan(ctx context.Context, in MuseDelivery) (MuseRec
 		var duplicates []jobs.Job
 		for _, p := range posts {
 			_, url, ok := scrape.SupportedLink(p.URL)
-			if !ok || !strings.HasPrefix(url, "https://www.facebook.com/groups/"+group+"/posts/") || len(p.Text) > maxPostChars || strings.TrimSpace(p.Text) == "" {
+			if !ok || !strings.HasPrefix(url, "https://www.facebook.com/groups/"+group+"/posts/") || len(p.Text) > maxPostChars {
+				return zero, ErrInvalid
+			}
+			// Oversized or orphaned transcription rejects the whole
+			// batch before any write (atomic); an empty caption is
+			// valid only with images and transcribed text.
+			images, err := ValidatePostingImages(p.Images)
+			if err != nil {
+				return zero, ErrInvalid
+			}
+			imageText, err := ValidateImageText(p.ImageText, images)
+			if err != nil || (strings.TrimSpace(p.Text) == "" && imageText == "") {
 				return zero, ErrInvalid
 			}
 			postIDs = append(postIDs, url[strings.LastIndexByte(strings.TrimSuffix(url, "/"), '/')+1:])
