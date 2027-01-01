@@ -22,6 +22,19 @@ func TestAppFavoriteAndOriginalPosting(t *testing.T) {
 			if !link.MustEval(`()=>{const r=this.getBoundingClientRect();return r.top>=0 && r.bottom<innerHeight && r.left>=0 && r.right<=innerWidth && this.href==="https://www.topcv.vn/viec-lam/a/1.html" && this.relList.contains("noreferrer")}`).Bool() {
 				t.Fatal("original link is absent from the first screen, unsafe or points elsewhere")
 			}
+			// The metadata footer keeps source, date and status but must not
+			// repeat the title's original-posting link.
+			if !p.MustEval(`() => {
+				const detail = document.querySelector("section[aria-label='Accountant']")
+				const footer = [...detail.querySelectorAll("p")].find(e => e.innerText.startsWith("Found on TopCV,"))
+				const links = [...detail.querySelectorAll("a")]
+				return !!footer && /Found on TopCV, .+ \u00b7 Saved$/.test(footer.innerText.trim())
+					&& !footer.querySelector("a")
+					&& !links.some(a => a.innerText.trim() === "See the posting")
+					&& links.filter(a => a.innerText.trim() === "See the original posting").length === 1
+			}`).Bool() {
+				t.Fatal("metadata footer repeats the posting link, or source/date/status or the title link is missing")
+			}
 			p.MustElement(detail + " button[aria-label='Add to Favorites']").MustClick()
 			p.MustElement(detail + " button[aria-label='Remove from Favorites']")
 			p.MustReload().MustWaitLoad()
