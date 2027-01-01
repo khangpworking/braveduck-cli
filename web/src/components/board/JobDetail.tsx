@@ -767,14 +767,6 @@ function Detail({ job, phone, onBack, onMove, onDeleted }: {
           })}
           {' · '}
           {t(stageName(job.status))}
-          {postingUrl(job) && (
-            <>
-              {' · '}
-              <a href={postingUrl(job)} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
-                {t('See the posting')}
-              </a>
-            </>
-          )}
         </p>
       </div>
       <div className={cn('space-y-1 border-t bg-background px-5 py-3 md:px-8', phone && 'sticky bottom-0')}>
