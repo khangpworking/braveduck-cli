@@ -95,5 +95,9 @@ The board SHALL show a valid original posting link beside the job title on phone
 - **THEN** the header has no active link to that URL
 
 #### Scenario: Header-only original link
-- **WHEN** a job detail shows source, date and status metadata below the title
-- **THEN** the metadata carries no second posting link, the title link stays the one original-posting link, applying remains a distinct action, and a broken image still falls back to that link
+- **WHEN** a job detail with a valid posting URL shows source, date and status metadata below the title
+- **THEN** the metadata carries no duplicate posting link, the title carries the original-posting link, and applying remains a distinct action
+
+#### Scenario: Broken posting images
+- **WHEN** none of a job's posting images load any more and the posting URL is valid
+- **THEN** the gallery area says the pictures no longer load and offers its own original-posting link, still with no duplicate link in the metadata footer

@@ -153,11 +153,15 @@ controls are added.
 - **AND** imported and duplicate posts have no filter reason, and filtered posts remain eligible for later scans
 
 ### Requirement: R-CRW14 Public recruitment images
-An eligible Muse post MAY include bounded images from the same public post and bounded text transcribed from those images by the scanner. The board SHALL offer an enlarged view with keyboard dismissal and access to the original post. The server MUST NOT open Facebook or follow a submitted image URL. Images and transcribed text MUST be isolated by board. Transcribed text SHALL join eligibility and text matching under R-CRW11, SHALL be stored separately from the caption, and SHALL be shown in the job description as a labelled machine-read section; the original images SHALL remain viewable. R-ADD07 deduplication and R-HST13 receipt semantics SHALL still apply.
+An eligible Muse post MAY include bounded images from the same public post and bounded scanner-transcribed text from them. The board SHALL offer an enlarged view with keyboard dismissal and access to the original post; original images SHALL remain viewable. The server MUST NOT open Facebook or follow a submitted image URL. Images and transcribed text MUST be isolated by board. R-CRW11 matching, R-ADD07 deduplication and R-HST13 receipts SHALL still apply.
 
 #### Scenario: Existing deliveries
 - **WHEN** an old client sends a text-only batch or retries a committed batch
 - **THEN** the result remains valid and no job is duplicated
+
+#### Scenario: Transcribed text representation
+- **WHEN** a post is imported with transcribed image text
+- **THEN** the text is stored separately from the caption, joins eligibility and text matching under R-CRW11, and is shown in the job description as a labelled machine-read section
 
 #### Scenario: Image-only post
 - **WHEN** a post's caption is empty or carries no matching term but its transcribed image text matches the owner's search terms and filters
