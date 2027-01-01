@@ -23,7 +23,7 @@ export function Settings({ open, onOpenChange, onOpenJob }: {
   const setWin = useCallback((w: WindowName | null) => {
     void mayLeave().then(ok => ok && setWinNow(w))
   }, [])
-  const jobs = useQuery({ queryKey: ['jobs'], queryFn: getJobs })
+  const jobs = useQuery({ queryKey: ['jobs'], queryFn: () => getJobs() })
   useEffect(() => {
     if (!jobs.data || !notifyOn()) return
     const fresh = freshMatches(jobs.data, seenIds())

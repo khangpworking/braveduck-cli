@@ -53,7 +53,7 @@ export const fold = (v: string) =>
   v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase()
 
 export function matches(j: Job, query: string) {
-  const hay = fold([j.title, j.company, j.location, j.skills, j.salary, j.notes, j.discovery_source].join(' '))
+  const hay = fold([j.title, j.company, j.location, j.skills, j.salary, j.notes, j.discovery_source, j.image_text ?? ''].join(' '))
   return fold(query).split(/\s+/).filter(Boolean).every(w => hay.includes(w))
 }
 

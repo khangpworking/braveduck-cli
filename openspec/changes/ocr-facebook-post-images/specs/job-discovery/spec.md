@@ -17,6 +17,10 @@ An eligible Muse post MAY include bounded images from the same public post and b
 - **WHEN** no image is available, an image expires, or transcription is absent or failed
 - **THEN** the listing text and original posting link remain usable and import behaves as before
 
-#### Scenario: Untrusted image or transcription
-- **WHEN** the sender includes an unsafe or oversized image, or oversized transcribed text, or transcribed text without images
+#### Scenario: Untrusted image
+- **WHEN** the sender includes an unsafe or oversized image
 - **THEN** no unsafe resource is fetched or rendered and a rejected batch makes no partial changes
+
+#### Scenario: Untrusted transcription
+- **WHEN** the sender includes oversized transcribed text, or transcribed text without images
+- **THEN** the batch is rejected and makes no partial changes

@@ -43,12 +43,23 @@ function JDSummary({ job, detail }: { job: Job; detail: Job | undefined }) {
   }
   const summary = detail?.jd_summary || job.jd_summary
   if (summary) return <p className="text-body whitespace-pre-line break-words">{summary}</p>
-  const full = [detail?.jd_full, detail?.image_text].filter(Boolean).join('\n')
-  if (full) {
+  // Fallback excerpt: caption and transcribed image text stay separate
+  // sections, so machine-read words are labelled as such even when a
+  // caption exists too. Failed/absent OCR simply has no second section.
+  const caption = detail?.jd_full ?? ''
+  const imageText = detail?.image_text ?? ''
+  if (caption || imageText) {
+    const excerpt = (s: string) => `${s.slice(0, 600)}${s.length > 600 ? '…' : ''}`
     return (
-      <div className="space-y-1">
+      <div className="space-y-3">
         <p className="text-sm font-medium text-muted-foreground">{t('Excerpt from the original posting')}</p>
-        <p className="text-body whitespace-pre-wrap break-words">{full.slice(0, 600)}{full.length > 600 ? '…' : ''}</p>
+        {caption && <p className="text-body whitespace-pre-wrap break-words">{excerpt(caption)}</p>}
+        {imageText && (
+          <div className="space-y-1">
+            <p className="text-sm font-medium text-muted-foreground">{t('Text from images (machine-read)')}</p>
+            <p className="text-body whitespace-pre-wrap break-words">{excerpt(imageText)}</p>
+          </div>
+        )}
       </div>
     )
   }
